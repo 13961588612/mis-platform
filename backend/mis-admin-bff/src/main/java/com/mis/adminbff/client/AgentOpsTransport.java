@@ -5,6 +5,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.NullNode;
 import com.mis.adminbff.support.AgentOpsErrorCodes;
 import com.mis.adminbff.support.DownstreamAuthContext;
+import com.mis.adminbff.support.SessionScopeContext;
 import com.mis.adminbff.support.DownstreamNotImplementedException;
 import com.mis.common.core.constant.SecurityConstants;
 import com.mis.common.core.exception.BusinessException;
@@ -187,6 +188,10 @@ abstract class AgentOpsTransport extends AbstractDownstreamClient {
         String jwt = DownstreamAuthContext.getToken();
         if (jwt != null && !jwt.isBlank()) {
             headers.set(SecurityConstants.AUTHORIZATION_HEADER, jwt);
+        }
+        String scope = SessionScopeContext.get();
+        if (scope != null && !scope.isBlank()) {
+            headers.set(SessionScopeContext.HEADER_SESSION_SCOPE, scope);
         }
     }
 

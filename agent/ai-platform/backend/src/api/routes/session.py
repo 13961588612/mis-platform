@@ -289,6 +289,52 @@ def _session_owned_by(session: Any, user: dict[str, Any]) -> bool:
     return session_mis is not None and str(session_mis).strip() in keys
 
 
+def _session_record_owned_by(record: dict[str, Any] | None, user: dict[str, Any]) -> bool:
+    """字典形态会话（#28 get_session_record）是否属当前用户。"""
+    if not record:
+        return False
+    keys = _identity_keys(user)
+    sid = str(record.get("user_id") or "").strip()
+    if sid and sid in keys:
+        return True
+    mis = record.get("mis_user_id")
+    return mis is not None and str(mis).strip() in keys
+
+
+def _is_session_scope_all(scope_header: str | None) -> bool:
+    """BFF 透传 ``X-Mis-Session-Scope: all`` 时允许运营看/删全部。"""
+    return (scope_header or "").strip().lower() == "all"
+
+
+def _primary_user_id(user: dict[str, Any]) -> str | None:
+    """列表强制本人时优先用的 user_id（与 Copilot 建会话一致：JWT sub / userId）。"""
+    keys = _identity_keys(user)
+    profile = user.get("profile") if isinstance(user.get("profile"), dict) else {}
+    for key in ("mis_user_id", "user_id", "sub"):
+        raw = profile.get(key) if key in profile else user.get(key)
+        text = str(raw).strip() if raw is not None else ""
+        if text and text in keys:
+            return text
+    return next(iter(keys), None)
+
+
+def _require_owned_session_or_404(
+    session: Any,
+    user: dict[str, Any],
+    session_id: str,
+    *,
+    scope_all: bool,
+) -> dict[str, Any] | None:
+    """非 all 范围时校验归属；失败返回 404 信封，成功返回 None。"""
+    if scope_all:
+        return None
+    if session is None or not _session_owned_by(session, user):
+        return error_response(
+            9000, f"Session not found: {session_id}", status.HTTP_404_NOT_FOUND
+        )
+    return None
+
+
 def _operator_identity(
     user: dict[str, Any],
     x_user_id: str,
@@ -362,7 +408,8 @@ async def list_sessions(
         description="为 true 时包含 Worker 子会话与 mis_bff 旁路孤儿；默认隐藏",
     ),
     session_manager: SessionManager = Depends(get_session_manager_dep),
-    _user: dict[str, Any] = Depends(get_current_user),
+    current_user: dict[str, Any] = Depends(get_current_user),
+    x_mis_session_scope: str | None = Header(default=None, alias="X-Mis-Session-Scope"),
 ) -> dict[str, Any]:
     """#27 会话列表：分页 + 按 Agent / 渠道 / 用户 / 关键字 / 更新时间过滤。
 
@@ -370,6 +417,8 @@ async def list_sessions(
     查询参数名与前端 ``SessionQuery`` 完全一致，其中 ``from`` 是 Python 关键字，
     故用 ``alias`` 映射到 ``time_from``。``from``/``to`` 按 ``updated_at`` 过滤。
     默认不返回无消息空会话，也不返回 Worker/旁路子会话。
+
+    无 ``X-Mis-Session-Scope: all`` 时强制 ``user_id`` 为当前登录身份（纵深防御）。
 
     Returns:
         ``AgentPage<Session>`` 形状：``{items, total, page, page_size}``。
@@ -393,12 +442,19 @@ async def list_sessions(
                 )
             normalized_channel = candidate
 
+    effective_user_id = (user_id or "").strip() or None
+    if not _is_session_scope_all(x_mis_session_scope):
+        pinned = _primary_user_id(current_user)
+        if not pinned:
+            return error_response(40100, "未认证", status.HTTP_401_UNAUTHORIZED)
+        effective_user_id = pinned
+
     query: SessionListQuery = SessionListQuery(
         page=page,
         page_size=page_size,
         agent_id=(agent_id or "").strip() or None,
         channel=normalized_channel,
-        user_id=(user_id or "").strip() or None,
+        user_id=effective_user_id,
         keyword=(keyword or "").strip() or None,
         time_from=parsed_from,
         time_to=parsed_to,
@@ -418,13 +474,16 @@ async def list_sessions(
 async def batch_delete_sessions(
     req: BatchDeleteSessionsRequest,
     session_manager: SessionManager = Depends(get_session_manager_dep),
-    _user: dict[str, Any] = Depends(get_current_user),
+    current_user: dict[str, Any] = Depends(get_current_user),
+    x_mis_session_scope: str | None = Header(default=None, alias="X-Mis-Session-Scope"),
 ) -> dict[str, Any]:
     """#31 批量删除会话（PG 软删除 + Redis 热数据清理）。
 
     去重后执行，返回实际删除条数。请求里含不存在的 ID **不算错误**——
     批量删除的语义是「让这些 ID 消失」，已经不在了就是达成目标；
     为个别脏 ID 整批失败只会让运营反复重试。
+
+    无 ``X-Mis-Session-Scope: all`` 时只删本人会话。
 
     Returns:
         ``{"deleted": <实际软删除行数>, "requested": <去重后请求条数>}``。
@@ -446,8 +505,27 @@ async def batch_delete_sessions(
             status.HTTP_400_BAD_REQUEST,
         )
 
+    scope_all = _is_session_scope_all(x_mis_session_scope)
+    deletable: list[str] = unique_ids
+    if not scope_all:
+        deletable = []
+        for sid in unique_ids:
+            try:
+                session = await session_manager.get_session(sid)
+            except SessionNotFoundError:
+                continue
+            except Exception:  # noqa: BLE001
+                continue
+            if _session_owned_by(session, current_user):
+                deletable.append(sid)
+        if not deletable:
+            return success(
+                data={"deleted": 0, "requested": len(unique_ids)},
+                message="Sessions deleted",
+            )
+
     try:
-        deleted: int = await session_manager.delete_sessions(unique_ids)
+        deleted: int = await session_manager.delete_sessions(deletable)
         return success(
             data={"deleted": deleted, "requested": len(unique_ids)},
             message="Sessions deleted",
@@ -847,12 +925,16 @@ async def create_session(
 async def get_session(
     session_id: str,
     session_manager: SessionManager = Depends(get_session_manager_dep),
+    current_user: dict[str, Any] = Depends(get_current_user),
+    x_mis_session_scope: str | None = Header(default=None, alias="X-Mis-Session-Scope"),
 ) -> dict[str, Any]:
     """#28 获取会话详情（PG 优先，Redis 兜底）。
 
     返回的字段集与 #27 列表项**完全一致**，前端详情抽屉才能直接复用列表行做兜底
     （``fallbackSession``）。PG 查不到时回落 Redis 现场拼装，保证「刚创建的会话
     点不开详情」不会发生。
+
+    无 ``X-Mis-Session-Scope: all`` 时仅返回本人会话。
 
     Returns:
         前端 ``Session`` 契约的对象。
@@ -867,6 +949,12 @@ async def get_session(
         return error_response(
             9000, f"Session not found: {session_id}", status.HTTP_404_NOT_FOUND
         )
+    if not _is_session_scope_all(x_mis_session_scope) and not _session_record_owned_by(
+        record, current_user
+    ):
+        return error_response(
+            9000, f"Session not found: {session_id}", status.HTTP_404_NOT_FOUND
+        )
     return success(data=record)
 
 
@@ -874,6 +962,8 @@ async def get_session(
 async def close_session(
     session_id: str,
     session_manager: SessionManager = Depends(get_session_manager_dep),
+    current_user: dict[str, Any] = Depends(get_current_user),
+    x_mis_session_scope: str | None = Header(default=None, alias="X-Mis-Session-Scope"),
 ) -> dict[str, Any]:
     """#30 删除会话：PG 软删除（``deleted_at`` 置位）+ Redis 热数据清理。
 
@@ -882,7 +972,18 @@ async def close_session(
     选软删除而不是物理删除，是为了保留审计追溯——误点删除按钮不该让消息永久蒸发。
 
     删除不存在的会话返回成功（幂等）：目标状态「这个会话不在了」已经达成。
+    无 ``X-Mis-Session-Scope: all`` 时仅可删本人会话。
     """
+    if not _is_session_scope_all(x_mis_session_scope):
+        try:
+            session = await session_manager.get_session(session_id)
+        except SessionNotFoundError:
+            return success(data={"deleted": 0}, message="Session deleted")
+        denied = _require_owned_session_or_404(
+            session, current_user, session_id, scope_all=False
+        )
+        if denied is not None:
+            return denied
     try:
         deleted: int = await session_manager.delete_sessions([session_id])
         return success(data={"deleted": deleted}, message="Session deleted")
@@ -984,6 +1085,8 @@ async def get_messages(
         default=MAX_PAGE_SIZE, ge=1, le=1000, description="每页条数"
     ),
     session_manager: SessionManager = Depends(get_session_manager_dep),
+    current_user: dict[str, Any] = Depends(get_current_user),
+    x_mis_session_scope: str | None = Header(default=None, alias="X-Mis-Session-Scope"),
 ) -> dict[str, Any]:
     """#29 获取会话消息（PG 优先，Redis 兜底）。
 
@@ -992,10 +1095,22 @@ async def get_messages(
     ``page`` / ``page_size`` 仍然保留，供超长会话按需截取，默认一次给到
     ``MAX_PAGE_SIZE`` 条，覆盖绝大多数会话。
 
+    无 ``X-Mis-Session-Scope: all`` 时仅可读本人会话消息。
+
     Returns:
         ``SessionMessage[]``：每项含 ``id / session_id / role / content /
         timestamp / metadata``。
     """
+    if not _is_session_scope_all(x_mis_session_scope):
+        try:
+            session = await session_manager.get_session(session_id)
+        except SessionNotFoundError as exc:
+            return error_response(exc.code, exc.message, status.HTTP_404_NOT_FOUND)
+        denied = _require_owned_session_or_404(
+            session, current_user, session_id, scope_all=False
+        )
+        if denied is not None:
+            return denied
     try:
         result: MessagePage = await session_manager.list_session_messages(
             session_id, page=page, page_size=page_size

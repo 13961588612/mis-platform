@@ -508,7 +508,7 @@ export async function saveCoordination(
 
 // ------------------------------------------------------------------ 会话（§4.3 #27–#31）
 
-/** §4.3 #27 — agent:session:list */
+/** §4.3 #27 — 运营 `agent:session:list` 看全部；对话 `agent:chat:use` 仅本人（BFF 强制 user_id） */
 export async function listSessions(query: SessionQuery = {}): Promise<AgentPage<Session>> {
   const res = await api.get<ApiResult<AgentPage<Session>>>('/agent-ops/sessions', {
     params: cleanParams({ ...query }),
@@ -516,13 +516,13 @@ export async function listSessions(query: SessionQuery = {}): Promise<AgentPage<
   return unwrap(res, '获取会话列表失败');
 }
 
-/** §4.3 #28 — agent:session:list */
+/** §4.3 #28 — 同上：运营全量 / 对话本人 */
 export async function getSession(id: string): Promise<Session> {
   const res = await api.get<ApiResult<Session>>(`/agent-ops/sessions/${seg(id)}`);
   return unwrap(res, '获取会话详情失败');
 }
 
-/** §4.3 #29 — agent:session:list */
+/** §4.3 #29 — 同上：运营全量 / 对话本人（V184+V185） */
 export async function listSessionMessages(id: string): Promise<SessionMessage[]> {
   const res = await api.get<ApiResult<SessionMessage[]>>(`/agent-ops/sessions/${seg(id)}/messages`);
   return unwrap(res, '获取会话消息失败');

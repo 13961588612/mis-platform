@@ -216,12 +216,24 @@ interface ShellProps {          // 基座下发给子应用
 
 ---
 
-## 5. 与现有文档关系
+## 5. 试点：室内地图（imap · micro-app）
+
+生产已用 **micro-app** 挂载独立仓 `indoor-map`（`sys_app.code=imap`）。API 仍走壳同源 `/api/v1/imap/**`（BFF 透传 Nest），静态 entry 与鉴权约定、**502 真因（JWT + X-Tenant-Id 冲突）** 见运维纪要：
+
+- [imap-micro-app-integration.md](../devops/imap-micro-app-integration.md)
+- [prod-deploy.md](../devops/prod-deploy.md) § indoor-map-server
+
+后续其它 micro-app 若 **自验 MIS JWT**，透传层勿再叠加网关 `X-User-*` / `X-Tenant-Id` 身份头。
+
+---
+
+## 6. 与现有文档关系
 
 - `architecture-blueprint.md` §9 — 微前端触发条件与演进方式（本文为其细化）
 - `admin-web-design.md` — 页面/路由/组件规格（子应用内容来源）
 - `design-handoff-brief.md` — 设计令牌（子应用必须复用基座令牌，禁止各带一套）
 - `AGENTS.md` — 角色与编码约定（拆子应用时仍遵循 `features` 分域、禁止跨域依赖）
+- [imap-micro-app-integration.md](../devops/imap-micro-app-integration.md) — imap micro-app 生产对接与排障
 
 ---
 

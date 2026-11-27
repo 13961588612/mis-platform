@@ -51,6 +51,11 @@ function storeTypeLabel(code?: string | null): string {
   return STORE_TYPE_OPTIONS.find((o) => o.value === code)?.label ?? code;
 }
 
+/** 兼容 number / "1" / true，避免 === 1 误判导致勾选态与列表「保存无效」假象 */
+function isOrgStore(isStore: unknown): boolean {
+  return Number(isStore) === 1 || isStore === true || isStore === 'true';
+}
+
 const thPad = 'px-3';
 
 /**

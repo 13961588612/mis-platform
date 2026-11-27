@@ -14,9 +14,8 @@
  *
  * <p>**消息以本地乐观流为准，#29 只做尽力而为的对齐**：
  * #33 只回传"这一轮"的助手消息，中间的 tool 调用消息拿不到；
- * 因此每轮结束后再拉一次 #29 补全工具轨迹。但 #29 的权限码是 `agent:session:list`，
- * 只有 `agent:chat:use` 的用户会吃 403 —— 那属于**正常的权限差异，不是故障**，
- * 所以拉取失败只降级为「本地视图」提示，绝不打断对话、绝不弹错。
+ * 因此每轮结束后再拉一次 #29 补全工具轨迹。#29 对运营是 `agent:session:list`（全量），
+ * 对对话是 `agent:chat:use`（本人，V185）；仍失败时降级为「本地视图」提示，不打断对话。
  *
  * <p>**T03 错误码对接**：发送链路上的失败统一过 `agentErrorMessage`，
  * `AI_SKILL_FORBIDDEN` → 「缺少权限码 ai:skill:{id}:run，请联系管理员」，
@@ -53,7 +52,7 @@ export function AgentChatPage() {
   const [sending, setSending] = useState(false);
   const [sendError, setSendError] = useState<string | null>(null);
 
-  /** #29 拉取失败（多为缺 `agent:session:list`）：只提示，不当故障。 */
+  /** #29 拉取失败：只提示，不当故障。 */
   const [syncBlocked, setSyncBlocked] = useState(false);
 
   /**
@@ -99,7 +98,7 @@ export function AgentChatPage() {
       if (Array.isArray(list) && list.length > 0) setMessages(list);
       setSyncBlocked(false);
     } catch {
-      // 403（无 agent:session:list）/ 下游未实现都走这里：保留本地流即可
+      // 403 / 下游未实现：保留本地流即可
       setSyncBlocked(true);
     }
   }, []);

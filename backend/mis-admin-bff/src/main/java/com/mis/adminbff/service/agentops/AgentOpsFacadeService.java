@@ -50,6 +50,8 @@ import java.util.Set;
  *       同源自登录上下文的 username，写入下游以便会话反馈等运营页展示「姓名」。</li>
  *   <li><b>反馈列表回填用户姓名</b>（{@link #listFeedback}）：历史会话可能未落 {@code user_name}，
  *       按 {@code user_id} 批量查 IAM 补齐展示（不写回下游）。</li>
+ *   <li><b>会话数据范围</b>（{@link SessionScopeGate}）：有 {@code agent:session:list} 看全部；
+ *       仅对话权则强制本人（列表钉死 user_id，详情/消息/删除校验归属）。</li>
  * </ul>
  *
  * <h2>会话列表的分页兜底在门面里做</h2>
@@ -68,6 +70,7 @@ public class AgentOpsFacadeService {
     private final SkillCategoryService skillCategoryService;
     private final KbSubjectProxyService subjectProxyService;
     private final ObjectMapper objectMapper;
+    private final SessionScopeGate sessionScopeGate;
 
     public AgentOpsFacadeService(
             AgentOpsClient client,
@@ -75,13 +78,15 @@ public class AgentOpsFacadeService {
             AgentOpsGrantService agentOpsGrantService,
             SkillCategoryService skillCategoryService,
             KbSubjectProxyService subjectProxyService,
-            ObjectMapper objectMapper) {
+            ObjectMapper objectMapper,
+            SessionScopeGate sessionScopeGate) {
         this.client = client;
         this.skillPermissionCodeService = skillPermissionCodeService;
         this.agentOpsGrantService = agentOpsGrantService;
         this.skillCategoryService = skillCategoryService;
         this.subjectProxyService = subjectProxyService;
         this.objectMapper = objectMapper;
+        this.sessionScopeGate = sessionScopeGate;
     }
 
     // ==================================================================
@@ -277,42 +282,97 @@ public class AgentOpsFacadeService {
      * @return 下游会话列表（透传）
      */
     public JsonNode listSessions(SessionQuery query) {
+        SessionQuery scoped = sessionScopeGate.enforceListQuery(query);
         Map<String, String> params = AgentOpsUri.of(
-                "agent_id", query.agentId(),
-                "channel", query.channel(),
-                "user_id", query.userId(),
-                "keyword", query.keyword(),
-                "from", query.from(),
-                "to", query.to(),
+                "agent_id", scoped.agentId(),
+                "channel", scoped.channel(),
+                "user_id", scoped.userId(),
+                "keyword", scoped.keyword(),
+                "from", scoped.from(),
+                "to", scoped.to(),
                 "include_empty",
-                query.includeEmpty() == null ? null : String.valueOf(query.includeEmpty()),
+                scoped.includeEmpty() == null ? null : String.valueOf(scoped.includeEmpty()),
                 "include_worker_sessions",
-                query.includeWorkerSessions() == null
+                scoped.includeWorkerSessions() == null
                         ? null
-                        : String.valueOf(query.includeWorkerSessions()),
-                "page", query.normalizedPage(),
-                "page_size", query.normalizedPageSize());
-        return client.listSessions(params);
+                        : String.valueOf(scoped.includeWorkerSessions()),
+                "page", scoped.normalizedPage(),
+                "page_size", scoped.normalizedPageSize());
+        return sessionScopeGate.withScope(
+                sessionScopeGate.canManageAllSessions(),
+                () -> client.listSessions(params));
     }
 
-    /** #28 会话详情（透传）。 */
+    /** #28 会话详情（本人范围时校验归属）。 */
     public JsonNode getSession(String sessionId) {
-        return client.getSession(sessionId);
+        return sessionScopeGate.withScope(sessionScopeGate.canManageAllSessions(), () -> {
+            JsonNode session = client.getSession(sessionId);
+            sessionScopeGate.assertReadable(session);
+            return session;
+        });
     }
 
-    /** #29 会话消息（透传）。 */
+    /** #29 会话消息（本人范围时先校验会话归属）。 */
     public JsonNode sessionMessages(String sessionId, Map<String, String> query) {
-        return client.sessionMessages(sessionId, query);
+        return sessionScopeGate.withScope(sessionScopeGate.canManageAllSessions(), () -> {
+            JsonNode session = client.getSession(sessionId);
+            sessionScopeGate.assertReadable(session);
+            return client.sessionMessages(sessionId, query);
+        });
     }
 
-    /** #30 删除会话（透传）。 */
+    /** #30 删除会话（无删全部权时仅本人）。 */
     public JsonNode deleteSession(String sessionId) {
-        return client.deleteSession(sessionId);
+        boolean all = sessionScopeGate.canDeleteAllSessions();
+        return sessionScopeGate.withScope(all, () -> {
+            if (!all) {
+                JsonNode session = client.getSession(sessionId);
+                sessionScopeGate.assertDeletable(session);
+            }
+            return client.deleteSession(sessionId);
+        });
     }
 
-    /** #31 批量删除（透传，T04 待建）。 */
+    /** #31 批量删除（无删全部权时过滤为本人会话）。 */
     public JsonNode batchDeleteSessions(JsonNode body) {
-        return client.batchDeleteSessions(body);
+        boolean all = sessionScopeGate.canDeleteAllSessions();
+        return sessionScopeGate.withScope(all, () -> {
+            if (all || body == null || !body.has("ids") || !body.get("ids").isArray()) {
+                return client.batchDeleteSessions(body);
+            }
+            java.util.List<String> raw = new java.util.ArrayList<>();
+            body.get("ids").forEach(n -> {
+                if (n != null && n.isTextual()) {
+                    raw.add(n.asText());
+                } else if (n != null && !n.isNull()) {
+                    raw.add(n.asText());
+                }
+            });
+            java.util.List<String> kept = sessionScopeGate.filterDeletableIds(
+                    raw, id -> {
+                        try {
+                            return client.getSession(id);
+                        } catch (BusinessException ex) {
+                            if (ex.getCode() == ResultCode.NOT_FOUND.getCode()
+                                    || (ex.getMessage() != null && ex.getMessage().contains("not found"))) {
+                                return null;
+                            }
+                            throw ex;
+                        }
+                    });
+            if (kept.isEmpty()) {
+                ObjectNode empty = objectMapper.createObjectNode();
+                empty.put("deleted", 0);
+                empty.put("requested", 0);
+                return empty;
+            }
+            ObjectNode filtered = objectMapper.createObjectNode();
+            var idsNode = filtered.putArray("ids");
+            for (String id : kept) {
+                idsNode.add(id);
+            }
+            return client.batchDeleteSessions(filtered);
+        });
     }
 
     /** A-5 会话最近一轮各阶段耗时（透传，T01 新增）。 */

@@ -308,7 +308,7 @@ Agent：`EMBEDDING_SERVICE_URL=http://127.0.0.1:8001`。
 - Redis **无密码**；JWT 公钥 `/usr/local/app/keys/public.pem`
 
 Nacos `mis-admin-bff`（prod）已含 `mis.imap.base-url`；改过 yaml 后刷新 BFF 配置或重启 BFF。  
-门户 `/api/v1/imap/**` **502** = Nest `:3000` 未起或依赖不全，先查 `systemctl status indoor-map-server`。
+门户 `/api/v1/imap/**` **502**：先查 Nest 是否监听 `:3000`；若 Nest 本机 Bearer 已 200 而 BFF/Gateway 仍 502，多为 **BFF 把 `X-Tenant-Id` 等与 JWT 一并转给 Nest → Nest 403 被旧 `retrieve()` 吞成 502**。对接踩坑与验收见 **[imap-micro-app-integration.md](imap-micro-app-integration.md)**。
 
 ### 2.2 S2 — `ai-portal`（10.254.26.34）代理 + 页面（双入口）
 

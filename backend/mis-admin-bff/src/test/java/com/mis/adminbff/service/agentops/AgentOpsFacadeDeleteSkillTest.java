@@ -33,6 +33,8 @@ class AgentOpsFacadeDeleteSkillTest {
     private SkillCategoryService skillCategoryService;
     @Mock
     private KbSubjectProxyService subjectProxyService;
+    @Mock
+    private SessionScopeGate sessionScopeGate;
 
     private AgentOpsFacadeService facade;
 
@@ -44,7 +46,8 @@ class AgentOpsFacadeDeleteSkillTest {
                 agentOpsGrantService,
                 skillCategoryService,
                 subjectProxyService,
-                new ObjectMapper());
+                new ObjectMapper(),
+                sessionScopeGate);
     }
 
     @Test
