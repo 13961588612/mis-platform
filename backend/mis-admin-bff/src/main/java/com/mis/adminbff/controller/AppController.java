@@ -1,6 +1,7 @@
 package com.mis.adminbff.controller;
 
 import com.mis.adminbff.client.IamWebClient;
+import com.mis.adminbff.client.SystemWebClient;
 import com.mis.adminbff.client.model.AppVO;
 import com.mis.adminbff.config.ImapProperties;
 import com.mis.adminbff.config.SpmProperties;
@@ -8,6 +9,8 @@ import com.mis.adminbff.dto.AppUpdateRequest;
 import com.mis.adminbff.dto.AppView;
 import com.mis.adminbff.support.IntranetAddresses;
 import com.mis.adminbff.support.RequestContext;
+import com.mis.common.core.exception.BusinessException;
+import com.mis.common.core.exception.ResultCode;
 import com.mis.common.core.result.Result;
 import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -18,6 +21,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 
@@ -50,11 +54,17 @@ public class AppController {
     private static final Set<String> ENTERABLE_CODES = Set.of("system", "kb", "agent", "iqd", "finance");
 
     private final IamWebClient iamWebClient;
+    private final SystemWebClient systemWebClient;
     private final SpmProperties spmProperties;
     private final ImapProperties imapProperties;
 
-    public AppController(IamWebClient iamWebClient, SpmProperties spmProperties, ImapProperties imapProperties) {
+    public AppController(
+            IamWebClient iamWebClient,
+            SystemWebClient systemWebClient,
+            SpmProperties spmProperties,
+            ImapProperties imapProperties) {
         this.iamWebClient = iamWebClient;
+        this.systemWebClient = systemWebClient;
         this.spmProperties = spmProperties;
         this.imapProperties = imapProperties;
     }
@@ -62,10 +72,31 @@ public class AppController {
     @GetMapping
     public Result<List<AppView>> list(HttpServletRequest request) {
         Long tenantId = RequestContext.requireTenantId();
+        Long userId = RequestContext.requireLoginUser().getUserId();
+        if (userId == null) {
+            throw new BusinessException(ResultCode.UNAUTHORIZED);
+        }
         List<AppVO> apps = iamWebClient.listApps(tenantId, "subsystem");
+        // 无目录/页面菜单授权的 APP 不返回（门户与顶栏切换器均不展示）
+        List<Long> menuIds = iamWebClient.listUserMenuIds(userId);
+        Set<Long> accessibleAppIds = new HashSet<>(systemWebClient.accessibleAppIds(menuIds));
         boolean intranet = IntranetAddresses.isIntranetClient(request, extraCidrs());
-        List<AppView> views = apps.stream().map((app) -> toView(app, intranet)).toList();
+        List<AppView> views = apps.stream()
+                .filter((app) -> accessibleAppIds.contains(parseAppId(app.id())))
+                .map((app) -> toView(app, intranet))
+                .toList();
         return Result.ok(views);
+    }
+
+    private static Long parseAppId(String id) {
+        if (id == null || id.isBlank()) {
+            return -1L;
+        }
+        try {
+            return Long.parseLong(id);
+        } catch (NumberFormatException ex) {
+            return -1L;
+        }
     }
 
     @PutMapping("/{id}")

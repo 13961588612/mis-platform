@@ -175,6 +175,8 @@ GET /apps?kind=subsystem
 
 **服务：** `mis-admin-bff`（内部调 mis-iam `GET /internal/v1/apps`）。登录即可。
 
+**可见性：** 仅返回当前用户**至少拥有一条目录/页面菜单授权**的子系统；无菜单权限的 APP 不出现在门户与顶栏切换器。
+
 **响应 data（节选）：**
 ```json
 [
@@ -191,20 +193,15 @@ GET /apps?kind=subsystem
     "sort": 1,
     "status": 1,
     "enterable": true
-  },
-  {
-    "id": "2",
-    "code": "iam",
-    "name": "统一身份 IAM",
-    "enterable": false
   }
 ]
 ```
 
 | 字段 | 说明 |
 |------|------|
-| enterable | Phase 1 白名单：仅 `system` 为 `true`；其余门户卡片为占位 |
-| runtime | `host` 同仓路由；`remote` 预留微前端 |
+| enterable | host 白名单 + remote/iframe；仅内网 APP 在非内网客户端为 `false` |
+| runtime | `host` 同仓路由；`remote` / `iframe` 微前端子应用 |
+| entry | `sys_app.mfe_remote`；https 壳下须配 `https://…`（或相对路径），勿用 `http://IP`（Mixed Content → 加载失败） |
 
 ## 3. 菜单模块 `/menus`
 
@@ -212,9 +209,10 @@ GET /apps?kind=subsystem
 
 ```
 GET /menus/router
+GET /menus/router?appId={sys_app.id}
 ```
 
-权限：登录即可。根据当前用户角色过滤。
+权限：登录即可。根据当前用户角色过滤。`appId` 可选；缺省用登录态 APP（多为 system）。壳子切换到 kb/agent 等子系统时应传对应 `sys_app.id`，侧栏仅渲染该 APP 下已授权菜单。
 
 **响应 data：** 路由节点数组（见下方结构）。
 

@@ -76,7 +76,7 @@ export interface AppItem {
   sort: number;
   status: number;
   enterable: boolean;
-  /** 仅内网应用：卡片仍展示；非内网时不可进入。 */
+  /** 仅内网应用：有菜单授权时卡片仍展示；非内网时不可进入。 */
   intranetOnly?: boolean;
 }
 

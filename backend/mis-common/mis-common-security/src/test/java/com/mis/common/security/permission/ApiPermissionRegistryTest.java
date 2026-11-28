@@ -36,6 +36,40 @@ class ApiPermissionRegistryTest {
         assertTrue(registry.match("POST", "/api/v1/users").isEmpty());
     }
 
+    /** V186：字面 /menus/router 不得被 /menus/{id} 抢走并覆盖 authOnly。 */
+    @Test
+    void menusRouterAuthOnlyNotShadowedByMenusIdPattern() {
+        ApiPermissionRegistry registry = new ApiPermissionRegistry();
+        registry.replaceAll(List.of(
+                new ApiPermissionRule("GET", "/api/v1/menus/router", null, true, 1),
+                new ApiPermissionRule("GET", "/api/v1/menus/{id:[0-9]+}", "system:menu:edit", false, 1),
+                // 旧宽模式会误伤 router（回归对照用，正式库已收窄）
+                new ApiPermissionRule("GET", "/api/v1/menus/{id}", "system:menu:edit", false, 1)
+        ));
+
+        // 仅数字 id 规则：router 只命中 authOnly
+        ApiPermissionRegistry tight = new ApiPermissionRegistry();
+        tight.replaceAll(List.of(
+                new ApiPermissionRule("GET", "/api/v1/menus/router", null, true, 1),
+                new ApiPermissionRule("GET", "/api/v1/menus/{id:[0-9]+}", "system:menu:edit", false, 1)
+        ));
+        Optional<ApiPermissionRegistry.Match> router = tight.match("GET", "/api/v1/menus/router");
+        assertTrue(router.isPresent());
+        assertTrue(router.get().authOnly());
+        assertTrue(router.get().permissions().isEmpty());
+
+        Optional<ApiPermissionRegistry.Match> detail = tight.match("GET", "/api/v1/menus/204");
+        assertTrue(detail.isPresent());
+        assertFalse(detail.get().authOnly());
+        assertTrue(detail.get().permissions().contains("system:menu:edit"));
+
+        // 旧宽模式：router 被当成 {id} → 需权限（复现现场 403）
+        Optional<ApiPermissionRegistry.Match> shadowed = registry.match("GET", "/api/v1/menus/router");
+        assertTrue(shadowed.isPresent());
+        assertFalse(shadowed.get().authOnly());
+        assertTrue(shadowed.get().permissions().contains("system:menu:edit"));
+    }
+
     @Test
     void chunkImagePathMatchesAndUnionsPermissions() {
         ApiPermissionRegistry registry = new ApiPermissionRegistry();

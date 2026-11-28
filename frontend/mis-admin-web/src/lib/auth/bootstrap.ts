@@ -10,8 +10,11 @@ export async function fetchMe(): Promise<MeResponse> {
   return res.data.data;
 }
 
-export async function fetchRouterMenus(): Promise<RouterNode[]> {
-  const res = await api.get<ApiResult<RouterNode[]>>('/menus/router');
+/** @param appId 目标子系统；不传则 BFF 用登录态 X-App-Id（多为 system）。 */
+export async function fetchRouterMenus(appId?: string | number | null): Promise<RouterNode[]> {
+  const res = await api.get<ApiResult<RouterNode[]>>('/menus/router', {
+    params: appId != null && String(appId) !== '' ? { appId } : undefined,
+  });
   if (res.data.code !== 0 || !res.data.data) {
     throw new Error(res.data.message || '获取菜单失败');
   }

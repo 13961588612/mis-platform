@@ -149,7 +149,7 @@ export function OrgListPage() {
       case 'status':
         return row.status;
       case 'store':
-        return row.isStore === 1
+        return isOrgStore(row.isStore)
           ? [row.storeCode, storeTypeLabel(row.storeType)].filter(Boolean).join(' · ') || '门店'
           : '';
       case 'remark':
@@ -219,7 +219,7 @@ export function OrgListPage() {
       sort: String(row.sort ?? 0),
       remark: row.remark ?? '',
       status: row.status,
-      isStore: row.isStore === 1 ? 1 : 0,
+      isStore: isOrgStore(row.isStore) ? 1 : 0,
       storeCode: row.storeCode ?? '',
       storeType: row.storeType ?? '',
     });
@@ -231,11 +231,11 @@ export function OrgListPage() {
       toast.warning('请填写编码与名称');
       return;
     }
-    if (form.isStore === 1 && !form.storeCode.trim()) {
+    if (isOrgStore(form.isStore) && !form.storeCode.trim()) {
       toast.warning('门店组织必须填写门店编号');
       return;
     }
-    if (form.isStore === 1 && !form.storeType.trim()) {
+    if (isOrgStore(form.isStore) && !form.storeType.trim()) {
       toast.warning('门店组织必须选择门店类型');
       return;
     }
@@ -250,8 +250,8 @@ export function OrgListPage() {
           status: form.status,
           remark: form.remark.trim() || undefined,
           isStore: form.isStore,
-          storeCode: form.isStore === 1 ? form.storeCode.trim() : '',
-          storeType: form.isStore === 1 ? form.storeType.trim() : '',
+          storeCode: isOrgStore(form.isStore) ? form.storeCode.trim() : '',
+          storeType: isOrgStore(form.isStore) ? form.storeType.trim() : '',
         });
         toast.success('已更新');
       } else {
@@ -262,8 +262,8 @@ export function OrgListPage() {
           sort: Number(form.sort) || 0,
           remark: form.remark.trim() || undefined,
           isStore: form.isStore,
-          storeCode: form.isStore === 1 ? form.storeCode.trim() : '',
-          storeType: form.isStore === 1 ? form.storeType.trim() : '',
+          storeCode: isOrgStore(form.isStore) ? form.storeCode.trim() : '',
+          storeType: isOrgStore(form.isStore) ? form.storeType.trim() : '',
         });
         toast.success('已创建');
       }
@@ -407,7 +407,7 @@ export function OrgListPage() {
                       />
                     </td>
                     <td className="overflow-hidden text-ellipsis whitespace-nowrap px-3 py-2 align-middle">
-                      {row.isStore === 1
+                      {isOrgStore(row.isStore)
                         ? [row.storeCode || '是', storeTypeLabel(row.storeType)].filter((x) => x && x !== '—').join(' · ')
                         : '—'}
                     </td>
@@ -476,7 +476,7 @@ export function OrgListPage() {
                       />
                     ),
                   },
-                  { label: '是否门店', value: viewing.isStore === 1 ? '是' : '否' },
+                  { label: '是否门店', value: isOrgStore(viewing.isStore) ? '是' : '否' },
                   { label: '门店编号', value: viewing.storeCode || '—' },
                   { label: '门店类型', value: storeTypeLabel(viewing.storeType) },
                   { label: '备注', value: viewing.remark },
@@ -534,7 +534,7 @@ export function OrgListPage() {
                 <label className="flex items-center gap-2 text-[13px] font-medium">
                   <input
                     type="checkbox"
-                    checked={form.isStore === 1}
+                    checked={isOrgStore(form.isStore)}
                     onChange={(e) =>
                       setForm((f) => ({
                         ...f,
@@ -547,7 +547,7 @@ export function OrgListPage() {
                   是否门店
                 </label>
               </div>
-              {form.isStore === 1 ? (
+              {isOrgStore(form.isStore) ? (
                 <>
                   <div className={SHEET_FORM_FIELD}>
                     <label className={fieldLabel}>门店编号 *</label>

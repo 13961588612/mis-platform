@@ -29,6 +29,8 @@ public class SystemWebClient extends AbstractDownstreamClient {
             new ParameterizedTypeReference<>() {};
     private static final ParameterizedTypeReference<Result<List<String>>> STRING_LIST =
             new ParameterizedTypeReference<>() {};
+    private static final ParameterizedTypeReference<Result<List<Long>>> LONG_LIST =
+            new ParameterizedTypeReference<>() {};
     private static final ParameterizedTypeReference<Result<List<ApiPermissionRuleDTO>>> API_RULE_LIST =
             new ParameterizedTypeReference<>() {};
     private static final ParameterizedTypeReference<Result<Void>> VOID =
@@ -99,6 +101,19 @@ public class SystemWebClient extends AbstractDownstreamClient {
                 .uri(queryUri("/internal/v1/menus/permissions", "menuIds", ids))
                 .retrieve()
                 .bodyToMono(STRING_LIST));
+        return data != null ? data : List.of();
+    }
+
+    /** 用户已授权菜单所属 APP id（目录/页面）。 */
+    public List<Long> accessibleAppIds(List<Long> menuIds) {
+        if (menuIds == null || menuIds.isEmpty()) {
+            return List.of();
+        }
+        String ids = menuIds.stream().map(String::valueOf).collect(Collectors.joining(","));
+        List<Long> data = block(client().get()
+                .uri(queryUri("/internal/v1/menus/accessible-app-ids", "menuIds", ids))
+                .retrieve()
+                .bodyToMono(LONG_LIST));
         return data != null ? data : List.of();
     }
 

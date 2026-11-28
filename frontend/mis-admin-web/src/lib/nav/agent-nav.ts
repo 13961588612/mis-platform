@@ -2,8 +2,8 @@
  * 智能体运营控制台（app.code = 'agent'）侧栏静态权威清单。
  *
  * <p>与 `V19__agent_ops_seed.sql` 的 sys_menu 路径/标题/图标/排序 **逐条一一对应**：
- * 后端 `/menus/router` 为增量增强来源（见 menus-to-nav.mergeNavWithFallback），
- * 静态清单保证迁移未执行或权限未授予时侧栏结构不出现空洞——与 SYSTEM_NAV / KB_NAV 同口径。
+ * 后端 `/menus/router?appId=` 为授权可见性来源（见 menus-to-nav.filterNavByGranted），
+ * 静态清单定结构与排序；无授权叶不显示——与 SYSTEM_NAV / KB_NAV 同口径。
  *
  * <p>**新增页面必须四处同改**（impl-plan §10.1 约定 2）：
  *   ① 本文件（侧栏导航）

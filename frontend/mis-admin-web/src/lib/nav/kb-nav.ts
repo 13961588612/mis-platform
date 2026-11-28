@@ -2,8 +2,7 @@
  * 知识库子系统（app.code = 'kb'）侧栏静态权威清单。
  *
  * <p>与 `V13__kb_seed.sql` / `V17__kb_hittest_perms.sql` 的 sys_menu 路径/标题/图标/排序
- * 严格一一对应：后端 `/menus/router` 为增量增强来源，静态清单保证迁移未执行或权限未授予时
- * 侧栏结构不出现空洞（与 SYSTEM_NAV 的处理口径一致，见 menus-to-nav.mergeNavWithFallback 注释）。
+ * 严格一一对应：后端 `/menus/router?appId=` 定授权可见性，静态清单定结构（见 menus-to-nav.filterNavByGranted）。
  *
  * <p>**新增页面必须三处同改**：本文件（导航）、`keep-alive-outlet.tsx` 的 PAGE_MAP（页面映射）、
  * 迁移 SQL 的 sys_menu seed（菜单与权限码）。少改任何一处都会得到「点得进去但没标题」

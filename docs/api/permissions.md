@@ -121,7 +121,7 @@ sys_menu（UI 树）                    sys_menu_api              sys_api
 | agent:skill:manage | 按钮 | 技能创建/编辑/删除/启停；含解析 SKILL.md（`POST /api/v1/agent-ops/skills/parse`，V50+V61） |
 | agent:skill:grant | 按钮 92038（挂技能池 92037；V171 由独立菜单页改按钮） | 技能池「设置权限」；`GET/PUT /skills/{id}/grants`、`GET /roles` |
 | agent:session:list | 菜单页 | **运营**会话管理（看全部）；含单轮/批量耗时（V50+V61） |
-| agent:chat:use / ai:chat:use | 本地对话 / 问数 | **本人**会话：列表/详情/消息/删（V184+V185 并集绑 API；BFF 强制 `user_id` + 归属校验） |
+| agent:chat:use / ai:chat:use | 本地对话 / 问数 | **本人**会话：列表/详情/消息/删（V184+V185）；本地对话 Agent 下拉 `GET /agent-ops/agents`（**92112**，V187 并集绑 92032；运营仍用 `agent:agent:list`） |
 | ai:skill:form-assist:run | 按钮 92207（V173，挂 92200） | 表单辅助录入示例技能 `form-assist` 执行权；业务填单页「辅助录入」显隐与此码（及表单绑定的 skill_id）挂钩 |
 
 ## 4. 菜单树结构（数据库种子）
@@ -158,7 +158,11 @@ sys_menu（UI 树）                    sys_menu_api              sys_api
 
 | API | sys_api | 说明 |
 |-----|---------|------|
+| `GET /api/v1/menus/router` | **9002** | 当前用户动态侧栏；挂菜单 **90**（认证，permission=NULL） |
+| `GET /api/v1/menus/permissions` | **9005** | 当前用户权限码；挂菜单 **90** |
 | `GET /api/v1/permissions/stores` | **1102**（V182） | 当前操作员权限内门店；可选 `storeType`；挂菜单 **90**（认证，permission=NULL） |
+
+> **V186：** `GET|PUT|DELETE /api/v1/menus/{id}` 的 path 收窄为 `{id:[0-9]+}`，避免 `{id}` 误匹配 `router`/`permissions`/`tree`。注册表在 authOnly 与需权限规则同时命中时以权限为准，误匹配会导致无菜单管理权的用户侧栏全空。
 
 身份权限模块 API 树：顶级「权限模块」(1100) →「权限查询」(1101) → 本接口。
 

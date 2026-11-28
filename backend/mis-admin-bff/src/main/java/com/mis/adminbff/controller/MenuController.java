@@ -32,8 +32,8 @@ public class MenuController {
     }
 
     @GetMapping("/router")
-    public Result<List<RouterNode>> router() {
-        return Result.ok(menuAggregateService.router());
+    public Result<List<RouterNode>> router(@RequestParam(required = false) Long appId) {
+        return Result.ok(menuAggregateService.router(appId));
     }
 
     @GetMapping("/permissions")

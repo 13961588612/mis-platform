@@ -34,7 +34,7 @@ function collectLeaves(node: RouterNode, parentPath: string): SystemNavLeaf[] {
   return children.flatMap((c) => collectLeaves(c, full));
 }
 
-/** 将 /menus/router 转为侧栏多级结构；无数据时返回 null（调用方回退静态 SYSTEM_NAV）。 */
+/** 将 /menus/router 转为侧栏多级结构；无数据时返回 null（调用方按无权限处理）。 */
 export function routerMenusToSystemNav(menus: RouterNode[] | null | undefined): SystemNavNode[] | null {
   if (!menus || menus.length === 0) return null;
 
@@ -63,32 +63,60 @@ export function routerMenusToSystemNav(menus: RouterNode[] | null | undefined): 
 }
 
 /**
- * 以 fallback（SYSTEM_NAV，完整的规范结构）为骨架，用动态菜单(dyn)中「同路径」的叶节点
- * 做标题/图标增强；fallback 中的叶始终保留。
+ * 以 fallback（静态权威清单）为骨架，**仅保留**动态菜单(dyn)中同路径的叶节点；
+ * 无授权叶则整枝丢弃。dyn 为空 → 空侧栏（无权限不显示）。
  *
- * 用途：后端 /menus/router 来自 seed + 角色权限，偶发缺漏（如迁移未执行、权限未授予）
- * 时，不应让侧栏结构出现空洞。fallback 是产品的权威路由清单，动态数据仅作增量增强，
- * 而非整体替换——否则部分返回会覆盖完整静态导航（这正是「菜单不全」的根因）。
+ * <p>标题/图标优先用 dyn；dyn 中有而 fallback 没有的叶，追加为顶级 leaf（种子超前于静态清单时仍可见）。
+ */
+export function filterNavByGranted(
+  fallback: SystemNavNode[],
+  dyn: SystemNavNode[] | null | undefined,
+): SystemNavNode[] {
+  if (!dyn || dyn.length === 0) return [];
+
+  const dynLeaves = new Map<string, SystemNavLeaf>();
+  for (const leaf of flattenLeaves(dyn)) dynLeaves.set(leaf.path, leaf);
+
+  const keptPaths = new Set<string>();
+  const result: SystemNavNode[] = [];
+
+  for (const node of fallback) {
+    if (node.kind === 'leaf') {
+      const d = dynLeaves.get(node.path);
+      if (!d) continue;
+      keptPaths.add(node.path);
+      result.push({
+        ...node,
+        title: d.title ?? node.title,
+        icon: d.icon ?? node.icon,
+      });
+      continue;
+    }
+    const children = node.children
+      .filter((c) => dynLeaves.has(c.path))
+      .map((c) => {
+        const d = dynLeaves.get(c.path)!;
+        keptPaths.add(c.path);
+        return { ...c, title: d.title ?? c.title, icon: d.icon ?? c.icon };
+      });
+    if (children.length === 0) continue;
+    result.push({ ...node, children });
+  }
+
+  for (const leaf of flattenLeaves(dyn)) {
+    if (keptPaths.has(leaf.path)) continue;
+    result.push({ kind: 'leaf', ...leaf });
+  }
+
+  return result;
+}
+
+/**
+ * @deprecated 旧行为会保留全部 fallback 叶（无权限也显示）。请用 {@link filterNavByGranted}。
  */
 export function mergeNavWithFallback(
   fallback: SystemNavNode[],
   dyn: SystemNavNode[] | null | undefined,
 ): SystemNavNode[] {
-  const dynLeaves = new Map<string, SystemNavLeaf>();
-  if (dyn) {
-    for (const leaf of flattenLeaves(dyn)) dynLeaves.set(leaf.path, leaf);
-  }
-  return fallback.map((node) => {
-    if (node.kind === 'leaf') {
-      const d = dynLeaves.get(node.path);
-      return d ? { ...node, title: d.title ?? node.title, icon: d.icon ?? node.icon } : node;
-    }
-    return {
-      ...node,
-      children: node.children.map((c) => {
-        const d = dynLeaves.get(c.path);
-        return d ? { ...c, title: d.title ?? c.title, icon: d.icon ?? c.icon } : c;
-      }),
-    };
-  });
+  return filterNavByGranted(fallback, dyn);
 }

@@ -22,10 +22,9 @@ function emit() {
 /**
  * remote 子应用入口（构建期注入）。
  *
- * <p>网关 {@code /apps} 目前不返回 {@code entry}（AppView 无该字段），因此这里是**唯一**
- * 入口来源：生产构建须显式传 `VITE_RECON_ENTRY` 等。同域请用相对路径
- * （如 `/recon/`），勿写死 `http://IP`：壳为 https、子应用为 http 时 micro-app
- * fetch 会被 CORS 拦截。未传时回落到本地 dev 地址。
+ * <p>网关 {@code /apps} 返回 {@code entry}（sys_app.mfe_remote）时优先用库配置；
+ * 未配置时回落构建期 `VITE_*_ENTRY` / 本地 dev 地址。
+ * 同域 https 壳须把 mfe_remote 配成 https（或相对路径），勿写 http://IP，否则 Mixed Content。
  */
 const DEV_ENTRY: Record<string, string> = {
   recon: (import.meta.env.VITE_RECON_ENTRY as string | undefined)?.trim() || 'http://localhost:5176',

@@ -47,6 +47,12 @@ public class MenuController {
         return Result.ok(menuService.permissionCodes(MenuService.parseIds(menuIds)));
     }
 
+    /** 已授权菜单所属 APP id（门户过滤无权限子系统）。 */
+    @GetMapping("/accessible-app-ids")
+    public Result<List<Long>> accessibleAppIds(@RequestParam String menuIds) {
+        return Result.ok(menuService.accessibleAppIds(MenuService.parseIds(menuIds)));
+    }
+
     @GetMapping("/{id}")
     public Result<MenuVO> get(@PathVariable Long id) {
         return Result.ok(menuService.getById(id));

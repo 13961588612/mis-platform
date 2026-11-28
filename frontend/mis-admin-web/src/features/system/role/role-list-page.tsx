@@ -57,6 +57,13 @@ const ROLE_COLUMNS: ResizableColumn[] = [
 
 const thPad = 'px-3';
 
+/** 对齐 MenuType：1 目录 / 2 菜单 / 3 按钮 */
+const MENU_TYPE_LABEL: Record<number, string> = {
+  1: '目录',
+  2: '菜单',
+  3: '按钮',
+};
+
 function descendantIds(node: MenuNode): string[] {
   const ids = [node.id];
   for (const c of node.children ?? []) ids.push(...descendantIds(c));
@@ -89,10 +96,13 @@ function MenuTreeNode({
   const [open, setOpen] = useState(depth < 1);
   const descendants = useMemo(() => descendantIds(node), [node]);
   const childIds = descendants.slice(1);
+  const selfChecked = checkedIds.has(node.id);
   const allChildrenChecked = childIds.length > 0 && childIds.every((id) => checkedIds.has(id));
   const someChildChecked = childIds.some((id) => checkedIds.has(id));
-  const checked = childIds.length > 0 ? allChildrenChecked : checkedIds.has(node.id);
-  const indeterminate = someChildChecked && !allChildrenChecked;
+  // 叶：看自身；枝：全选才打满勾。仅授了目录、未授子页时必须用半选，否则界面像「全没勾」
+  const checked = childIds.length > 0 ? allChildrenChecked : selfChecked;
+  const indeterminate =
+    childIds.length > 0 && !allChildrenChecked && (selfChecked || someChildChecked);
   const ref = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -104,10 +114,9 @@ function MenuTreeNode({
   return (
     <div>
       <div
-        className={cn(
-          'flex items-center gap-1.5 rounded-md py-1 pr-2 text-sm hover:bg-muted/40',
-          depth > 0 && 'ml-3 border-l border-border pl-2',
-        )}
+        className="flex items-center gap-1.5 rounded-md py-1 pr-2 text-sm hover:bg-muted/40"
+        // 按绝对 depth 缩进（嵌套 ml-* 不会累加，多级会挤在同一列）
+        style={{ paddingLeft: 8 + depth * 16 }}
       >
         {isBranch ? (
           <button
@@ -126,13 +135,22 @@ function MenuTreeNode({
           type="checkbox"
           className="h-4 w-4 shrink-0 accent-primary"
           checked={checked}
-          onChange={() => onToggle(descendants, !checked)}
+          onChange={() => {
+            // 半选且只有父节点在授权集：再点一次应清空，而不是误扩成全选
+            if (indeterminate && selfChecked && !someChildChecked) {
+              onToggle(descendants, false);
+              return;
+            }
+            onToggle(descendants, !checked);
+          }}
         />
-        <span className="flex-1 truncate">{node.name}</span>
+        <span className="min-w-0 truncate">{node.name}</span>
+        <span className="shrink-0 tabular-nums text-[11px] text-muted-foreground">
+          ({MENU_TYPE_LABEL[node.type] ?? '菜单'} {node.id})
+        </span>
       </div>
-      {isBranch && open ? (
-        <div>
-          {node.children!.map((c) => (
+      {isBranch && open
+        ? node.children!.map((c) => (
             <MenuTreeNode
               key={c.id}
               node={c}
@@ -140,9 +158,8 @@ function MenuTreeNode({
               onToggle={onToggle}
               depth={depth + 1}
             />
-          ))}
-        </div>
-      ) : null}
+          ))
+        : null}
     </div>
   );
 }

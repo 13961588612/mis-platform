@@ -29,15 +29,25 @@ public class MenuAggregateService {
         this.systemWebClient = systemWebClient;
     }
 
-    /** 当前用户动态路由：IAM menuIds + system router 组装。 */
+    /** 当前用户动态路由：IAM menuIds + system router 组装（默认登录 APP）。 */
     public List<RouterNode> router() {
+        return router(null);
+    }
+
+    /**
+     * 当前用户动态路由。
+     *
+     * @param appId 目标子系统；为空则用登录态 X-App-Id（多为 system）。
+     *              壳子切换到 kb/agent 等时需显式传入，否则侧栏只有登录 APP 的菜单。
+     */
+    public List<RouterNode> router(Long appId) {
         Long userId = RequestContext.requireLoginUser().getUserId();
         if (userId == null) {
             throw new BusinessException(ResultCode.UNAUTHORIZED);
         }
-        Long appId = RequestContext.requireAppId();
+        Long resolved = appId != null ? appId : RequestContext.requireAppId();
         List<Long> menuIds = iamWebClient.listUserMenuIds(userId);
-        List<MenuVO> menus = systemWebClient.router(appId, menuIds);
+        List<MenuVO> menus = systemWebClient.router(resolved, menuIds);
         return menus.stream().map(this::toRouterNode).toList();
     }
 

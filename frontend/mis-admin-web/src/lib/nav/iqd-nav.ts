@@ -2,7 +2,7 @@
  * 问数子系统（app.code = 'iqd'）侧栏静态权威清单。
  *
  * <p>与 `V77__iqd_standalone_app.sql` 的 sys_menu 路径/标题/图标/排序 **严格一一对应**：
- * 后端 `/menus/router` 为增量增强来源（见 menus-to-nav.mergeNavWithFallback），
+ * 后端 `/menus/router?appId=` 为授权可见性来源（见 menus-to-nav.filterNavByGranted），
  * 静态清单保证迁移未执行或权限未授予时侧栏结构不出现空洞——与 SYSTEM_NAV / KB_NAV /
  * AGENT_NAV 同口径。
  *

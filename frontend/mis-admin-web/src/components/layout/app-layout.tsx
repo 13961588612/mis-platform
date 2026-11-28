@@ -51,7 +51,7 @@ import { IQD_NAV } from '@/lib/nav/iqd-nav';
 import { FINANCE_NAV } from '@/lib/nav/finance-nav';
 import { resolveActiveHostAppCode } from '@/lib/nav/host-apps';
 import { APP_GROUP_LABEL } from '@/lib/nav/app-groups';
-import { mergeNavWithFallback, routerMenusToSystemNav } from '@/lib/nav/menus-to-nav';
+import { filterNavByGranted, routerMenusToSystemNav } from '@/lib/nav/menus-to-nav';
 import {
   getRemoteApp,
   registerRemoteApps,
@@ -60,6 +60,8 @@ import {
 import { useTabStore } from '@/stores/tab-store';
 import { guardIntranetLocation, navigateIntoApp, setAppCatalog, tryEnterApp } from '@/lib/nav/intranet-app';
 import { IntranetOnlyBadge } from '@/components/common/intranet-only-badge';
+import { fetchRouterMenus } from '@/lib/auth/bootstrap';
+import type { RouterNode } from '@/types/api';
 
 /** 原型 .btn.btn-ghost：text-sm / font-medium / gap-2 / 无描边 */
 const shellBtn =
@@ -76,6 +78,8 @@ export function AppLayout() {
   const [apps, setApps] = useState<AppItem[]>([]);
   const [switcherOpen, setSwitcherOpen] = useState(false);
   const [userMenuOpen, setUserMenuOpen] = useState(false);
+  /** 当前子系统侧栏菜单（按 activeApp 拉取 /menus/router?appId=）。 */
+  const [sideMenus, setSideMenus] = useState<RouterNode[]>([]);
   const switcherRef = useRef<HTMLDivElement>(null);
   const userMenuRef = useRef<HTMLDivElement>(null);
   const app = useAuthStore((s) => s.app);
@@ -124,7 +128,7 @@ export function AppLayout() {
   );
 
   const navNodes: SystemNavNode[] = useMemo(() => {
-    // 各子系统的静态权威清单：动态菜单仅作增强，避免 seed/授权缺漏导致侧栏空洞。
+    // 静态清单定结构；动态 router（已按角色过滤）定可见性——无授权叶不显示。
     // activeAppCode 已按路由前缀优先（kb / agent / iframe），再回退登录 app。
     const fallback =
       activeAppCode === 'task'
@@ -141,13 +145,11 @@ export function AppLayout() {
                 ? SYSTEM_NAV
                 : null;
     // micro-app 远程子应用：菜单过滤在子应用内完成（它自带侧栏），壳子不再提供清单。
-    // 后端 `menus` 是「登录 APP（多为 system）」的菜单，混进来会把平台菜单塞进对账平台侧栏。
     if (remoteCodeFromPath(location.pathname)) return [];
-    const dyn = routerMenusToSystemNav(menus);
-    if (!dyn) return fallback ?? SYSTEM_NAV;
-    if (fallback) return mergeNavWithFallback(fallback, dyn);
-    return dyn;
-  }, [menus, activeAppCode, location.pathname]);
+    const dyn = routerMenusToSystemNav(sideMenus);
+    if (!fallback) return dyn ?? [];
+    return filterNavByGranted(fallback, dyn);
+  }, [sideMenus, activeAppCode, location.pathname]);
 
   const navItem = useMemo(() => {
     // 最长命中优先：避免短路径是长路径前缀时侧栏同时高亮
@@ -256,6 +258,32 @@ export function AppLayout() {
       })
       .catch(() => setApps([]));
   }, []);
+
+  // 引导阶段写入的登录 APP 菜单作初值；切子系统时再按 appId 重拉。
+  useEffect(() => {
+    setSideMenus(menus);
+  }, [menus]);
+
+  useEffect(() => {
+    if (remoteCodeFromPath(location.pathname)) return;
+    // 工作台菜单挂在 system（V123/V127）；其余按当前宿主 code 取 appId
+    const menuAppCode = activeAppCode === 'task' ? 'system' : activeAppCode;
+    const targetId =
+      apps.find((a) => a.code === menuAppCode)?.id ??
+      (menuAppCode === app?.code || (menuAppCode === 'system' && app?.id) ? app?.id : undefined);
+    if (!targetId) return;
+    let cancelled = false;
+    void fetchRouterMenus(targetId)
+      .then((data) => {
+        if (!cancelled) setSideMenus(data);
+      })
+      .catch(() => {
+        if (!cancelled) setSideMenus([]);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [activeAppCode, apps, app?.id, app?.code, location.pathname]);
 
   useEffect(() => {
     if (apps.length === 0) return;

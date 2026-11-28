@@ -387,7 +387,10 @@ export function MenuManagePage() {
                     <span className={cn('grid h-5 w-5 shrink-0 place-items-center rounded', meta.dotBg)}>
                       <Icon className={cn('h-3.5 w-3.5', meta.iconColor)} />
                     </span>
-                    <span className="truncate">{node.name}</span>
+                    <span className="min-w-0 truncate">{node.name}</span>
+                    <span className="shrink-0 tabular-nums text-[11px] text-muted-foreground">
+                      ({node.id})
+                    </span>
                     {node.visible !== 1 && (
                       <EyeOff className="h-3.5 w-3.5 shrink-0 text-muted-foreground/60" />
                     )}

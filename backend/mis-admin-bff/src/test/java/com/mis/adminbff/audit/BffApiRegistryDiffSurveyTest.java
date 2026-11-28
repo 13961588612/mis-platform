@@ -3,6 +3,7 @@ package com.mis.adminbff.audit;
 import com.mis.adminbff.client.AiPlatformClient;
 import com.mis.adminbff.client.IamWebClient;
 import com.mis.adminbff.client.OrgWebClient;
+import com.mis.adminbff.client.SystemWebClient;
 import com.mis.adminbff.config.AiPlatformProperties;
 import com.mis.adminbff.config.ImapProperties;
 import com.mis.adminbff.config.SpmProperties;
@@ -372,7 +373,8 @@ class BffApiRegistryDiffSurveyTest {
         context.getBeanFactory().registerSingleton("userController", new UserController(
                 mock(UserAggregateService.class), mock(OrgWebClient.class)));
         context.getBeanFactory().registerSingleton("appController", new AppController(
-                mock(IamWebClient.class), mock(SpmProperties.class), mock(ImapProperties.class)));
+                mock(IamWebClient.class), mock(SystemWebClient.class),
+                mock(SpmProperties.class), mock(ImapProperties.class)));
         context.getBeanFactory().registerSingleton("agentOpsChannelController", new AgentOpsChannelController(
                 mock(WecomBotFacadeService.class)));
         context.getBeanFactory().registerSingleton("agentOpsGrantController", new AgentOpsGrantController(

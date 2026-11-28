@@ -97,6 +97,24 @@ public class MenuService {
                 .toList();
     }
 
+    /**
+     * 用户已授权菜单所属的 APP id 集合（目录/页面；不含纯按钮）。
+     * 门户按此过滤：无任何菜单授权的 APP 不展示。
+     */
+    @Transactional(readOnly = true)
+    public List<Long> accessibleAppIds(List<Long> menuIds) {
+        if (menuIds == null || menuIds.isEmpty()) {
+            return List.of();
+        }
+        return menuRepository.findByIdInAndStatus(menuIds, 1).stream()
+                .filter(m -> m.getType() != MenuType.BUTTON)
+                .map(SysMenu::getAppId)
+                .filter(id -> id != null && id > 0)
+                .distinct()
+                .sorted()
+                .toList();
+    }
+
     @Transactional(readOnly = true)
     public MenuVO getById(Long id) {
         return toVo(require(id), List.of(), Map.of());
