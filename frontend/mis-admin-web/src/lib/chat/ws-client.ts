@@ -6,6 +6,7 @@
  * 认证：MIS RS256 JWT 经 query token 注入（Gateway auth 中间件支持 query token）。
  */
 
+import { joinGatewayPath } from '@/lib/app-base';
 import type { InboundMessage } from './types';
 
 /** WebSocket 连接状态。 */
@@ -28,14 +29,15 @@ export interface WsClientOptions {
 const MAX_RECONNECT_ATTEMPTS = 5;
 const RECONNECT_BASE_DELAY = 1000;
 
-/** 构建 /ws/chat URL（token 经 query，与 旧版独立前端 utils/api.ts 一致）。 */
+/** 构建 /ws/chat URL（token 经 query；生产挂在 getAppBase 前缀下，如 /mis/ws/chat）。 */
 export function buildChatWsUrl(sessionId: string, token: string): string {
   const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
   const params = new URLSearchParams({ sessionId });
   if (token) {
     params.set('token', token);
   }
-  return `${protocol}//${window.location.host}/ws/chat?${params.toString()}`;
+  const path = joinGatewayPath('/ws/chat');
+  return `${protocol}//${window.location.host}${path}?${params.toString()}`;
 }
 
 /**

@@ -2,9 +2,10 @@
 
 > 组件：`frontend/mis-admin-web`（Vite + React 静态产物）  
 > 正式环境主机：**S2** `10.254.26.34`  
-> 托管：本机 **Nginx**；API 反代到 `mis-gateway:8080` / `ai-platform-gateway:3100`
+> 托管：本机 **Nginx**；API 反代到 `mis-gateway:8080` / `ai-platform-gateway:3100`  
+> **阶段1 入口**：`http://10.254.26.34/mis/`（整站前缀 `/mis`；根 `/` 301 到 `/mis/`）
 
-相关：[prod-deploy.md](prod-deploy.md) §2.2；Nginx 模板 `deploy/nginx/mis-admin-web.conf`。
+相关：[prod-deploy.md](prod-deploy.md) §2.2；**子路径规划** [mis-subpath-deploy.md](mis-subpath-deploy.md)；Nginx 模板 `deploy/nginx/mis-admin-web.conf`。
 
 ---
 
@@ -12,9 +13,9 @@
 
 | 项 | 说明 |
 |----|------|
-| 产物 | `dist/`（`index.html` + `embed.html` 双入口） |
-| 浏览器请求 | 相对路径 `/api/**`、`/ws`（无独立 API 域名时） |
-| 上游 | `mis-gateway`（业务 REST）、`ai-platform-gateway`（events/messages/ws） |
+| 产物 | `dist/`（`index.html` + `embed.html` 双入口；`VITE_BASE_PATH=/mis/`） |
+| 浏览器请求 | `/mis/api/**`、`/mis/ws`、微前端 `/mis/recon|spm|imap/` |
+| 上游 | `mis-gateway`（业务 REST）、`ai-platform-gateway`（events/messages/ws）；Nginx 剥 `/mis` 后打原路径 |
 
 前置（S2 已就绪）：
 
@@ -71,14 +72,20 @@ sudo systemctl enable --now nginx
 sudo systemctl reload nginx
 ```
 
-分流规则（与本地 `vite.config.ts` proxy 对齐）：
+分流规则（浏览器路径均带 `/mis` 前缀）：
 
-| 路径 | 上游 |
-|------|------|
-| `/api/events`、`/api/messages`、`/ws` | `127.0.0.1:3100` |
-| `/api/`（含 `/api/v1/**`） | `127.0.0.1:8080` |
-| `/embed` | `embed.html` |
-| 其它 | SPA `index.html` |
+| 浏览器路径 | 上游 / 文件 |
+|------------|-------------|
+| `/mis/api/events`、`/mis/api/messages`、`/mis/ws` | `127.0.0.1:3100`（rewrite 去 `/mis`） |
+| `/mis/api/`（含 `/mis/api/v1/**`） | `127.0.0.1:8080` → `/api/...` |
+| `/mis/embed` | `embed.html` |
+| `/mis/recon/`、`/mis/spm/`、`/mis/imap/` | `/usr/local/app/recon`、`spm-admin-web`、`imap` |
+| `/mis/` | 壳 SPA `index.html` |
+| `/` | 301 → `/mis/` |
+
+### Refresh Cookie（生产）
+
+mis-auth 环境变量：`AUTH_COOKIE_PATH=/mis`（与入口前缀一致；本地默认 `/`）。
 
 ---
 
@@ -117,16 +124,19 @@ curl -vk --max-time 5 https://127.0.0.1/nginx-health
 
 ---
 
-## 5. 验收
+## 5. 验收（阶段1 内网）
 
 ```bash
 curl -fsS http://127.0.0.1/nginx-health
-curl -fsS -o /dev/null -w "%{http_code}\n" http://127.0.0.1/
+curl -fsS -o /dev/null -w "%{http_code} %{redirect_url}\n" http://127.0.0.1/
+# 期望 301 → /mis/
+curl -fsS -o /dev/null -w "%{http_code}\n" http://127.0.0.1/mis/
 curl -fsS http://127.0.0.1:8080/actuator/health    # mis-gateway
 curl -fsS http://127.0.0.1:3100/health              # agent gateway
 
-# 浏览器打开 http://10.254.26.34/（HTTP 仍应可开）
-# HTTPS：https://10.254.26.34/ 或域名；登录 Cookie 在 https 下应为 Secure
+# 浏览器：http://10.254.26.34/mis/
+# Network：/mis/api/v1/...、/mis/ws/chat；Cookie Path=/mis
+# 微前端：/mis/recon/、/mis/spm/、/mis/imap/ 资源 200
 ```
 
 ---
@@ -134,9 +144,23 @@ curl -fsS http://127.0.0.1:3100/health              # agent gateway
 ## 6. 发版更新静态
 
 ```bash
-# 构建机重新 npm run build 后
+# 壳（构建机，.env.production 含 VITE_BASE_PATH=/mis/）
+cd frontend/mis-admin-web && npm ci && npm run build
 rsync -avz --delete dist/ root@10.254.26.34:/usr/local/app/mis-admin-web/dist/
-# 一般无需 reload nginx；强缓存资源带 hash，HTML 建议勿长期 cache
+
+# recon（本仓；生产 VITE_BASE=/mis/recon/）
+cd recon/recon-admin-web
+# Windows: $env:VITE_BASE='/mis/recon/'; pnpm build
+VITE_BASE=/mis/recon/ pnpm build
+rsync -avz --delete dist/ root@10.254.26.34:/usr/local/app/recon/
+
+# spm / imap（独立仓）：VITE_BASE=/mis/spm/、/mis/imap/ 重建后同步
+# spm → /usr/local/app/spm-admin-web/ ；imap → /usr/local/app/imap/
+# 并确认 sys_app.mfe_remote 为 /mis/recon/ 等（或仍写 /recon/ 由壳 resolveRemoteEntry 补前缀）
+
+# Nginx 模板变更后
+sudo cp deploy/nginx/mis-admin-web.conf /etc/nginx/conf.d/mis-admin-web.conf
+sudo nginx -t && sudo systemctl reload nginx
 ```
 
 ---
@@ -146,11 +170,17 @@ rsync -avz --delete dist/ root@10.254.26.34:/usr/local/app/mis-admin-web/dist/
 | 现象 | 排查 |
 |------|------|
 | 页面 200 但接口 502 | `mis-gateway` / `ai-platform-gateway` 是否监听；nginx error.log |
-| 登录后 Refresh 丢 | HTTPS / Cookie Secure；443→80 是否传 `X-Forwarded-Proto https` |
+| 登录后 Refresh 丢 | `AUTH_COOKIE_PATH=/mis`；HTTPS / Cookie Secure；`X-Forwarded-Proto` |
+| 静态 404（assets） | 是否用 `VITE_BASE_PATH=/mis/` 重建壳；浏览器是否打开 `/mis/` |
+| 微前端白屏 | 子应用是否按 `/mis/recon/` 等重建；旧包仍请求 `/recon/assets` |
 | `http://` 301 后一直转圈 | 80 被改成跳 https，但防火墙未放 443；应恢复 80 业务、只加 443 转 80 |
 | `https://` 超时 | 本机 `curl -vk https://127.0.0.1`；通则放行 TCP 443 |
-| 对话 WS 失败 | `/ws` 是否指到 3100；`GATEWAY_HOST=0.0.0.0` |
+| 对话 WS 失败 | `/mis/ws` 是否指到 3100；`GATEWAY_HOST=0.0.0.0` |
 | 嵌入空白 / postMessage 拒 | 构建时 `VITE_PARENT_ORIGINS`；nginx `frame-ancestors` |
+
+### 阶段2（外网，未实施）
+
+公司域入口计划为 `https://ssl.springland.com.cn/ai-askdata-client/`，边缘将此前缀 rewrite 到 S2 `/mis/`；**勿**在边缘占用站点根 `/api`、`/ws`。
 
 ---
 

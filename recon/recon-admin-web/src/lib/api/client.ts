@@ -2,6 +2,7 @@ import axios, { AxiosError, type AxiosRequestConfig } from 'axios';
 import { toast } from 'sonner';
 import type { ApiResponse } from '@/types/api';
 import { clearSession } from '@/stores/auth-store';
+import { platformApiV1Base } from '@/lib/platform-api-base';
 
 /** 业务错误（code ≠ 0），message 可直接展示 */
 export class BizError extends Error {
@@ -55,13 +56,13 @@ function handleUnauthorized(message: string) {
 }
 
 const instance = axios.create({
-  baseURL: '/api/v1/recon',
   timeout: 30000,
   headers: { 'Content-Type': 'application/json' },
 });
 
 // 注入平台 JWT；无令牌时不携带（recon-service 未加认证时后端不校验）
 instance.interceptors.request.use((config) => {
+  config.baseURL = `${platformApiV1Base()}/recon`;
   if (authToken) {
     config.headers.Authorization = `Bearer ${authToken}`;
   }

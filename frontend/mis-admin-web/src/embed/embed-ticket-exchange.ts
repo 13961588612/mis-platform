@@ -2,6 +2,8 @@
  * Ticket SSO 兑换（致远等）：同源调用 BFF，不走带 401→/login 的 axios 拦截器。
  */
 
+import { apiV1Base } from '@/lib/app-base';
+
 export interface TicketExchangeResult {
   misJwt: string;
   expiresIn: number;
@@ -39,7 +41,7 @@ export async function exchangeEmbedTicket(input: {
   const started = Date.now();
   console.info('[EmbedTicket] exchange request', { hostId: input.hostId, ticketFp: fp });
 
-  const res = await fetch('/api/v1/embed/identity/ticket-exchange', {
+  const res = await fetch(`${apiV1Base()}/embed/identity/ticket-exchange`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
     credentials: 'same-origin',

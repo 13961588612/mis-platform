@@ -58,7 +58,8 @@ mis:
     default-client-id: web
     refresh-cookie-prefix: mis_refresh_
     cookie:
-      path: /
+      # 生产挂 /mis/ 时设 AUTH_COOKIE_PATH=/mis（Nacos/环境变量）；本地根路径保持 /
+      path: ${AUTH_COOKIE_PATH:/}
       same-site: Strict
       secure: ${AUTH_COOKIE_SECURE:false}
     audit-enabled: true

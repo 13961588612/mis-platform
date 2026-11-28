@@ -10,6 +10,7 @@ import com.mis.system.domain.repository.MenuApiBindingRow;
 import com.mis.system.domain.repository.MenuApiRow;
 import com.mis.system.domain.repository.SysApiRepository;
 import com.mis.system.domain.repository.SysMenuApiRepository;
+import com.mis.system.domain.repository.SysMenuGrantCleanupRepository;
 import com.mis.system.domain.repository.SysMenuRepository;
 import com.mis.system.dto.MenuApiBindingItem;
 import com.mis.system.dto.MenuApiReplaceRequest;
@@ -37,19 +38,23 @@ public class MenuService {
 
     private final SysMenuRepository menuRepository;
     private final SysMenuApiRepository menuApiRepository;
+    private final SysMenuGrantCleanupRepository menuGrantCleanupRepository;
     private final SysApiRepository sysApiRepository;
 
     public MenuService(SysMenuRepository menuRepository,
                        SysMenuApiRepository menuApiRepository,
+                       SysMenuGrantCleanupRepository menuGrantCleanupRepository,
                        SysApiRepository sysApiRepository) {
         this.menuRepository = menuRepository;
         this.menuApiRepository = menuApiRepository;
+        this.menuGrantCleanupRepository = menuGrantCleanupRepository;
         this.sysApiRepository = sysApiRepository;
     }
 
     @Transactional(readOnly = true)
     public List<MenuVO> tree(Long appId) {
-        List<SysMenu> menus = menuRepository.findByAppIdOrderBySortAscCodeAsc(appId);
+        // 管理端树与删除语义对齐：软删（status=0）不返回，避免删后刷新仍看见节点。
+        List<SysMenu> menus = menuRepository.findByAppIdAndStatusOrderBySortAscCodeAsc(appId, 1);
         Map<Long, List<MenuVO.MenuApiItem>> apiMap = loadApiMap(
                 menus.stream().map(SysMenu::getId).collect(Collectors.toList()));
         return buildTree(menus, apiMap);
@@ -179,15 +184,34 @@ public class MenuService {
         return toVo(menu, List.of(), Map.of());
     }
 
+    /**
+     * 硬删菜单节点及其整棵子树：同步清理 {@code sys_menu_api} 与角色菜单授权
+     * （{@code sys_role_permission.perm_type=menu}）。不可恢复。
+     */
     @Transactional
     public void delete(Long id) {
-        SysMenu menu = require(id);
-        if (menuRepository.existsByParentIdAndStatus(id, 1)) {
-            throw new BusinessException(ResultCode.FORBIDDEN, "存在子菜单，无法删除");
+        require(id);
+        List<Long> ids = collectSubtreeIds(id);
+        if (ids.isEmpty()) {
+            return;
         }
-        menu.setStatus(0);
-        menu.setUpdatedAt(Instant.now());
-        menuRepository.save(menu);
+        menuApiRepository.deleteByMenuIdIn(ids);
+        menuGrantCleanupRepository.deleteRoleMenuGrants(ids);
+        menuRepository.deleteAllById(ids);
+    }
+
+    /** 含自身与全部后代（含已停用节点），子节点先于祖先，便于日志/排查。 */
+    private List<Long> collectSubtreeIds(Long rootId) {
+        List<Long> ordered = new ArrayList<>();
+        collectSubtreeIdsDfs(rootId, ordered);
+        return ordered;
+    }
+
+    private void collectSubtreeIdsDfs(Long id, List<Long> out) {
+        for (SysMenu child : menuRepository.findByParentId(id)) {
+            collectSubtreeIdsDfs(child.getId(), out);
+        }
+        out.add(id);
     }
 
     /**

@@ -1,10 +1,11 @@
 # Nacos config: mis-org (prod)
+# S1 bare-metal：同机直连 mis-iam，避免依赖主机名 mis-iam / LB 注入错误。
 server:
   port: 8103
 
 mis:
   org:
-    iam-discovery-enabled: true
+    iam-discovery-enabled: false
     iam-service-id: mis-iam
-    iam-base-url: http://mis-iam:8102
+    iam-base-url: http://127.0.0.1:8102
     data-scope-skip-when-anonymous: false

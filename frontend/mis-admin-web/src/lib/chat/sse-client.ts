@@ -10,6 +10,7 @@
  */
 
 import { fetchEventSource, type EventSourceMessage } from '@microsoft/fetch-event-source';
+import { joinGatewayPath } from '@/lib/app-base';
 import { parseStreamLine } from './event-adapter';
 import type { ChatStreamEvent, RawStreamLine } from './types';
 
@@ -37,10 +38,10 @@ export interface ChatSseOptions {
   openWhenHidden?: boolean;
 }
 
-/** 构建 SSE 订阅 URL（相对路径，走 vite proxy → mis-gateway:8080）。 */
+/** 构建 SSE 订阅 URL（生产挂 getAppBase 前缀，如 /mis/api/events/stream）。 */
 export function buildChatStreamUrl(sessionId: string): string {
   const params = new URLSearchParams({ sessionId });
-  return `/api/events/stream?${params.toString()}`;
+  return `${joinGatewayPath('/api/events/stream')}?${params.toString()}`;
 }
 
 /**

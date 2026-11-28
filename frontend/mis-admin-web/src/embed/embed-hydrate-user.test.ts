@@ -49,7 +49,7 @@ describe('hydrateEmbedUser', () => {
     expect(useAuthStore.getState().permissions).toContain('agent:chat:use');
 
     expect(fetch).toHaveBeenCalledWith(
-      '/api/v1/auth/me',
+      expect.stringMatching(/\/api\/v1\/auth\/me$/),
       expect.objectContaining({
         method: 'GET',
         headers: expect.objectContaining({

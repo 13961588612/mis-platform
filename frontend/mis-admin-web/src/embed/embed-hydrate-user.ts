@@ -5,6 +5,7 @@
  * 使用原生 fetch，避免 axios 401 拦截器把 iframe 踢到管理台 /login。
  */
 
+import { apiV1Base } from '@/lib/app-base';
 import { useAuthStore } from '@/stores/auth-store';
 import type { LoginResponse, MeResponse } from '@/types/api';
 
@@ -31,7 +32,7 @@ export async function hydrateEmbedUser(accessToken: string): Promise<boolean> {
   if (!token) return false;
 
   try {
-    const res = await fetch('/api/v1/auth/me', {
+    const res = await fetch(`${apiV1Base()}/auth/me`, {
       method: 'GET',
       headers: {
         Accept: 'application/json',

@@ -20,4 +20,7 @@ public interface SysMenuRepository extends JpaRepository<SysMenu, Long> {
     boolean existsByAppIdAndPermissionAndStatus(Long appId, String permission, Integer status);
 
     boolean existsByParentIdAndStatus(Long parentId, Integer status);
+
+    /** 含子停用节点；硬删级联时收集子树用。 */
+    List<SysMenu> findByParentId(Long parentId);
 }

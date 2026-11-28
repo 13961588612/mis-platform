@@ -7,6 +7,7 @@
 import axios, { type AxiosError } from 'axios';
 import type { ApiResult, TokenResponse } from '@/types/api';
 import { useAuthStore } from '@/stores/auth-store';
+import { apiV1Base } from '@/lib/app-base';
 
 /** 到期前多久触发主动刷新（5 分钟）。 */
 export const TOKEN_REFRESH_SKEW_MS = 5 * 60 * 1000;
@@ -15,9 +16,13 @@ export const TOKEN_REFRESH_SKEW_MS = 5 * 60 * 1000;
 const MIN_REFRESH_DELAY_MS = 5_000;
 
 const refreshClient = axios.create({
-  baseURL: '/api/v1',
   timeout: 15_000,
   withCredentials: true,
+});
+
+refreshClient.interceptors.request.use((config) => {
+  config.baseURL = apiV1Base();
+  return config;
 });
 
 let refreshPromise: Promise<string | null> | null = null;

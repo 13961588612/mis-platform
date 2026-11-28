@@ -13,6 +13,7 @@
  * <p>设计取舍：不引入 react-dropzone，原生 dragover / onPaste / input[file] 已满足需求。
  */
 
+import { apiV1Base } from '@/lib/app-base';
 import api from '@/lib/api/client';
 import type { Attachment } from './types';
 
@@ -63,10 +64,15 @@ function extOf(file: File): string {
 
 /** 把 ai-platform 内网相对 url 重写成 BFF 同源代理路径。 */
 function rewriteUrl(url: string | undefined, fileId: string): string {
-  if (url && url.startsWith('/api/v1/agent-ops/files/')) {
+  const prefix = `${apiV1Base()}/agent-ops/files/`;
+  if (url && (url.startsWith('/api/v1/agent-ops/files/') || url.startsWith(prefix))) {
+    // 后端偶发仍回根路径 /api/v1/...，挂子路径时改写到当前前缀
+    if (url.startsWith('/api/v1/agent-ops/files/') && prefix !== '/api/v1/agent-ops/files/') {
+      return `${prefix}${url.slice('/api/v1/agent-ops/files/'.length)}`;
+    }
     return url;
   }
-  return `/api/v1/agent-ops/files/${fileId}`;
+  return `${prefix}${fileId}`;
 }
 
 /**

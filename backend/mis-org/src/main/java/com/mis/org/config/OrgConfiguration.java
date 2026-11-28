@@ -13,14 +13,19 @@ import org.springframework.web.client.RestClient;
 public class OrgConfiguration {
 
     @Bean
-    @Primary
     @Qualifier("plainRestClientBuilder")
     public RestClient.Builder plainRestClientBuilder() {
         return RestClient.builder();
     }
 
+    /**
+     * Must not mark plain builder as {@code @Primary}: unqualified {@code RestClient.Builder}
+     * injection would then silently skip this {@code @LoadBalanced} bean and call {@code http://mis-iam}
+     * without client-side LB (fails on bare-metal where the hostname is not in DNS).
+     */
     @Bean
     @LoadBalanced
+    @Primary
     public RestClient.Builder loadBalancedRestClientBuilder() {
         return RestClient.builder();
     }

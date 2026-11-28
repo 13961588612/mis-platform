@@ -10,6 +10,7 @@ import type { ApiResult } from '@/types/api';
 import { useAuthStore } from '@/stores/auth-store';
 import { recordAuthKick } from '@/lib/auth/auth-kick-log';
 import { getLastRefreshError, refreshAccessToken } from '@/lib/auth/refresh-token';
+import { apiV1Base, joinAppPath } from '@/lib/app-base';
 import { listSkills } from './agent-ops-api';
 import type {
   Session,
@@ -23,12 +24,12 @@ import type {
 export const AGENT_CHAT_TIMEOUT_MS = 1_800_000;
 
 const chatApi = axios.create({
-  baseURL: '/api/v1',
   timeout: AGENT_CHAT_TIMEOUT_MS,
   withCredentials: true,
 });
 
 chatApi.interceptors.request.use((config: InternalAxiosRequestConfig) => {
+  config.baseURL = apiV1Base();
   const token = useAuthStore.getState().accessToken;
   if (token) {
     config.headers.Authorization = `Bearer ${token}`;
@@ -68,7 +69,7 @@ chatApi.interceptors.response.use(
         bizMessage: error.response?.data?.message,
         refreshError: getLastRefreshError() ?? undefined,
       });
-      window.location.href = '/login';
+      window.location.href = joinAppPath('/login');
       return Promise.reject(error);
     }
     original.headers.Authorization = `Bearer ${newToken}`;

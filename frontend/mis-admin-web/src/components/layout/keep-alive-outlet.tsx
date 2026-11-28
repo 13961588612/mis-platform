@@ -10,6 +10,7 @@ import {
 } from 'react';
 import { useLocation } from 'react-router-dom';
 import microApp from '@micro-zoe/micro-app';
+import { joinAppPath } from '@/lib/app-base';
 import { cn } from '@/lib/utils';
 import { MicroAppLoadCurtain } from '@/components/layout/micro-app-load-curtain';
 import { useTabStore } from '@/stores/tab-store';
@@ -215,11 +216,12 @@ function RemotePage({ code }: { code: string }) {
   if (!meta) return null;
   return (
     <div ref={wrapRef} className="relative flex min-h-0 flex-1 flex-col">
+      {/* baseroute 须与浏览器地址前缀一致（/mis/remote/imap）；只写 /remote/imap 时 iframe 会嵌成壳页面 */}
       <micro-app
         key={bootKey}
         name={code}
         url={meta.entry}
-        baseroute={`/remote/${code}`}
+        baseroute={joinAppPath(`/remote/${code}`)}
         router-mode="native"
         keep-alive
         iframe
@@ -431,14 +433,14 @@ export function KeepAliveOutlet() {
    * micro-app 感知不到 URL 变化 → iframe 内子应用不跳转（菜单点过去内容不变）。
    * 这里在 remote 子路径变化时主动调用 microApp.router.replace 驱动子应用路由。
    *
-   * <p>path 必须传包含 baseroute 的完整路径（如 /remote/recon/datasources）：
+   * <p>path 必须传包含 baseroute 的完整浏览器路径（如 /mis/remote/recon/datasources）：
    * micro-app 以 proxyWindow.location.href 为 base 解析，传相对子路径会丢掉 baseroute 前缀。
    */
   useEffect(() => {
     const code = remoteCodeFromPath(location.pathname);
     if (!code) return;
     microApp.router
-      .replace({ name: code, path: location.pathname })
+      .replace({ name: code, path: joinAppPath(location.pathname) })
       .catch(() => {
         /* 子应用尚未渲染完成（首次挂载/资源加载中）时 replace 会 reject，忽略即可 */
       });

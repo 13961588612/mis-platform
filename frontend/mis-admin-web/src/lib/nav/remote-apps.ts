@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from 'react';
+import { getAppBase } from '@/lib/app-base';
 import type { AppItem } from '@/types/api';
 
 /** micro-app 远程子应用（runtime='remote'）元信息 */
@@ -8,6 +9,16 @@ export interface RemoteAppMeta {
   icon: string;
   /** 子应用独立部署入口（HTML 地址，如 http://localhost:5174/） */
   entry: string;
+}
+
+/** 相对 mfe 入口挂到当前壳前缀（库表仍写 /recon/ 时自动变成 /mis/recon/）。 */
+function withAppBasePrefix(entry: string): string {
+  const trimmed = entry.trim();
+  if (!trimmed || /^https?:\/\//i.test(trimmed)) return trimmed;
+  const base = getAppBase();
+  if (!base) return trimmed;
+  if (trimmed === base || trimmed.startsWith(`${base}/`)) return trimmed;
+  return trimmed.startsWith('/') ? `${base}${trimmed}` : `${base}/${trimmed}`;
 }
 
 const registry = new Map<string, RemoteAppMeta>();
@@ -37,8 +48,9 @@ export function registerRemoteApps(apps: AppItem[]) {
   let changed = false;
   for (const a of apps) {
     if (a.runtime !== 'remote') continue;
-    const entry = (a.entry ?? DEV_ENTRY[a.code])?.trim();
-    if (!entry) continue;
+    const raw = (a.entry ?? DEV_ENTRY[a.code])?.trim();
+    if (!raw) continue;
+    const entry = withAppBasePrefix(raw);
     const next: RemoteAppMeta = {
       code: a.code,
       title: a.name,
@@ -58,7 +70,7 @@ export function getRemoteApp(code: string): RemoteAppMeta | undefined {
   const hit = registry.get(code);
   if (hit) return hit;
   const entry = DEV_ENTRY[code];
-  if (entry) return { code, title: code, icon: 'Globe', entry };
+  if (entry) return { code, title: code, icon: 'Globe', entry: withAppBasePrefix(entry) };
   return undefined;
 }
 

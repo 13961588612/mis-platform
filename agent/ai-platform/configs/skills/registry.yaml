@@ -20,6 +20,31 @@ skills:
     package: crm/member-coupon-account
     name: 会员券账户与流水查询
     status: active
+  - id: member.rfm-analysis
+    category: crm
+    package: crm/member-rfm-analysis
+    name: 会员 RFM 分层分析
+    status: active
+  - id: member.consumption-habits
+    category: crm
+    package: crm/member-consumption-habits
+    name: 会员消费习惯深度分析
+    status: active
+  - id: member.lifecycle-diagnosis
+    category: crm
+    package: crm/member-lifecycle-diagnosis
+    name: 会员生命周期诊断
+    status: active
+  - id: member.profile-report
+    category: crm
+    package: crm/member-profile-report
+    name: 会员综合画像报告
+    status: active
+  - id: member.value-assessment
+    category: crm
+    package: crm/member-value-assessment
+    name: 会员价值评估
+    status: active
   - id: orders.member-all
     category: crm
     package: crm/orders-member-all

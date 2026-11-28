@@ -18,6 +18,7 @@ import { useChatStore } from '@/stores/chat-store';
 import { hydrateA2uiFromMetadata } from '@/lib/a2ui/hydrateFromHistory';
 import { processA2uiMessage } from '@/lib/a2ui/MessageProcessor';
 import { useSurfaceStore, scopeSurfaceToMessage } from '@/lib/a2ui/surface-store';
+import { joinAppPath } from '@/lib/app-base';
 import { recordAuthKick } from '@/lib/auth/auth-kick-log';
 import {
   ensureTokenFresh,
@@ -1225,7 +1226,7 @@ export function useChat(options?: UseChatOptions): UseChatReturn {
           bizMessage: 'chat stream/ws auth failed',
           refreshError: getLastRefreshError() ?? undefined,
         });
-        window.location.href = '/login';
+        window.location.href = joinAppPath('/login');
       }
       // 成功：accessToken 变化会触发下方 effect 用新 token 重建 SSE/WS
     } finally {

@@ -521,7 +521,13 @@ export function RoleListPage() {
       </div>
 
       <Sheet open={open} onOpenChange={setOpen}>
-        <SheetContent className="flex w-full flex-col sm:max-w-md">
+        <SheetContent
+          className={
+            mode === 'menus'
+              ? 'flex w-full flex-col sm:max-w-2xl'
+              : 'flex w-full flex-col sm:max-w-md'
+          }
+        >
           <SheetHeader>
             <SheetTitle>
               {mode === 'detail' ? '角色详情' : mode === 'menus' ? '分配菜单' : editing ? '编辑角色' : '新增角色'}

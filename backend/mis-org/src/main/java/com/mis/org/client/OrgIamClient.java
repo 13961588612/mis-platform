@@ -27,7 +27,7 @@ public class OrgIamClient {
 
     public OrgIamClient(
             @Qualifier("plainRestClientBuilder") RestClient.Builder plainBuilder,
-            RestClient.Builder loadBalancedBuilder,
+            @Qualifier("loadBalancedRestClientBuilder") RestClient.Builder loadBalancedBuilder,
             OrgProperties properties) {
         RestClient.Builder builder = properties.isIamDiscoveryEnabled() ? loadBalancedBuilder : plainBuilder;
         String baseUrl = properties.isIamDiscoveryEnabled()

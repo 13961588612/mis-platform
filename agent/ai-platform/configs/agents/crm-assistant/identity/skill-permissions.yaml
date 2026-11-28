@@ -9,6 +9,16 @@ skill_permissions:
     required: [crm:member:read]
   member.coupons-account:
     required: [crm:member:read]
+  member.rfm-analysis:
+    required: [crm:member:read]
+  member.consumption-habits:
+    required: [crm:member:read]
+  member.lifecycle-diagnosis:
+    required: [crm:member:read]
+  member.profile-report:
+    required: [crm:member:read]
+  member.value-assessment:
+    required: [crm:member:read]
   orders.member-all:
     required: [crm:member:read]
   orders-detail.crm:

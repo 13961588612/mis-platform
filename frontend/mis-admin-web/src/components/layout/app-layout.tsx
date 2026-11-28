@@ -11,6 +11,7 @@ import {
   Sun,
   UserRound,
 } from 'lucide-react';
+import { getAppBase } from '@/lib/app-base';
 import { cn } from '@/lib/utils';
 import { useAuthStore } from '@/stores/auth-store';
 import { useAiStore } from '@/stores/ai-store';
@@ -110,7 +111,13 @@ export function AppLayout() {
   useEffect(() => {
     const unlisten = microApp.router?.afterEach?.((to, _from, appName) => {
       if (!appName || !getRemoteApp(String(appName))) return;
-      const target = `${String(to?.pathname ?? '')}${String(to?.search ?? '')}`;
+      // micro-app 可能回传带站点前缀的浏览器路径；React Router（basename=/mis）要相对路径
+      let path = String(to?.pathname ?? '');
+      const base = getAppBase();
+      if (base && (path === base || path.startsWith(`${base}/`))) {
+        path = path.slice(base.length) || '/';
+      }
+      const target = `${path}${String(to?.search ?? '')}`;
       if (target && target !== `${location.pathname}${location.search}`) {
         navigate(target);
       }

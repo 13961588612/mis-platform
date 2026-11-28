@@ -1,0 +1,30 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { apiV1Base, getAppBase, joinAppPath, joinGatewayPath } from './app-base';
+
+describe('app-base', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('根路径返回空前缀', () => {
+    vi.stubGlobal('window', { location: { pathname: '/login' } });
+    expect(getAppBase()).toBe('');
+    expect(apiV1Base()).toBe('/api/v1');
+    expect(joinAppPath('/login')).toBe('/login');
+    expect(joinGatewayPath('/ws/chat')).toBe('/ws/chat');
+  });
+
+  it('识别 /mis 前缀', () => {
+    vi.stubGlobal('window', { location: { pathname: '/mis/system/users' } });
+    expect(getAppBase()).toBe('/mis');
+    expect(apiV1Base()).toBe('/mis/api/v1');
+    expect(joinAppPath('/login')).toBe('/mis/login');
+    expect(joinGatewayPath('/api/events/stream')).toBe('/mis/api/events/stream');
+  });
+
+  it('识别 /ai-askdata-client 前缀（阶段2预留）', () => {
+    vi.stubGlobal('window', { location: { pathname: '/ai-askdata-client/' } });
+    expect(getAppBase()).toBe('/ai-askdata-client');
+    expect(apiV1Base()).toBe('/ai-askdata-client/api/v1');
+  });
+});

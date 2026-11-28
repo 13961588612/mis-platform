@@ -34,7 +34,8 @@
 | **[正式环境部署](prod-deploy.md)** | 五机规划（S1–S5）、各机软件与外部版本钉扎、prod 配置/密钥/发版与回滚 |
 | **[Agent Backend 部署](ai-platform-backend-deploy.md)** | ai-platform Backend（Agent Core `:8000`）安装、`.env`、Alembic、Docker/裸机 |
 | **[Agent Gateway 部署](ai-platform-gateway-deploy.md)** | ai-platform Gateway（S2 `:3100`）Node 22、`.env`、systemd |
-| **[管理台前端部署](mis-admin-web-deploy.md)** | mis-admin-web 静态产物 + S2 Nginx 分流 |
+| **[管理台前端部署](mis-admin-web-deploy.md)** | mis-admin-web 静态产物 + S2 Nginx 分流（`/mis`） |
+| **[整站子路径 /mis 规划](mis-subpath-deploy.md)** | 内网 `/mis` → 外网 `/ai-askdata-client`；谁改谁不改；微前端与 Cookie |
 | **[imap micro-app 对接](imap-micro-app-integration.md)** | 室内地图 micro-app：拓扑、JWT/透传 502 真因、验收与通则 |
 | [配置管理策略](configuration.md) | Nacos 数据流、Data ID 约定、新服务接入 |
 | [CI/CD](ci-cd.md) | 流水线与质量门禁（规划） |

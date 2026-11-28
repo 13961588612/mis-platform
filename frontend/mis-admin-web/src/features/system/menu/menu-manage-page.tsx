@@ -1,5 +1,12 @@
 import { SHEET_FORM_BODY, SHEET_FORM_FIELD, SHEET_FORM_LABEL } from '@/components/common/sheet-form-styles';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type PointerEvent as ReactPointerEvent,
+} from 'react';
 import {
   AlertTriangle,
   AppWindow,
@@ -38,6 +45,22 @@ import type { AppItem, MenuNode } from '@/types/api';
 import { MenuApiBindingDialog } from './menu-api-binding-dialog';
 
 type LucideIcon = React.ComponentType<{ className?: string }>;
+
+const TREE_WIDTH_KEY = 'mis.menu-manage.tree-width';
+const TREE_WIDTH_DEFAULT = 288;
+const TREE_WIDTH_MIN = 200;
+const TREE_WIDTH_MAX = 560;
+
+function readTreeWidth(): number {
+  try {
+    const raw = localStorage.getItem(TREE_WIDTH_KEY);
+    const n = raw ? Number(raw) : TREE_WIDTH_DEFAULT;
+    if (!Number.isFinite(n)) return TREE_WIDTH_DEFAULT;
+    return Math.min(TREE_WIDTH_MAX, Math.max(TREE_WIDTH_MIN, n));
+  } catch {
+    return TREE_WIDTH_DEFAULT;
+  }
+}
 
 const TYPE_META: Record<number, { label: string; Icon: LucideIcon; dotBg: string; badge: string; iconColor: string }> = {
   1: { label: '目录', Icon: Folder, dotBg: 'bg-muted text-muted-foreground', badge: 'bg-muted text-muted-foreground', iconColor: 'text-muted-foreground' },
@@ -109,6 +132,8 @@ export function MenuManagePage() {
   const [deleting, setDeleting] = useState(false);
   const [bindingOpen, setBindingOpen] = useState(false);
   const [unlinking, setUnlinking] = useState(false);
+  const [treeWidth, setTreeWidth] = useState(readTreeWidth);
+  const dragRef = useRef<{ startX: number; startW: number } | null>(null);
   const [form, setForm] = useState({
     name: '',
     type: 2,
@@ -285,6 +310,35 @@ export function MenuManagePage() {
   const iconPreview = form.icon.trim() ? iconMap[toPascal(form.icon.trim())] : null;
   const IconPreviewC = iconPreview as LucideIcon;
 
+  const onTreeResizePointerDown = useCallback((event: ReactPointerEvent<HTMLDivElement>) => {
+    event.preventDefault();
+    dragRef.current = { startX: event.clientX, startW: treeWidth };
+    const move = (ev: PointerEvent) => {
+      const origin = dragRef.current;
+      if (!origin) return;
+      const next = Math.min(
+        TREE_WIDTH_MAX,
+        Math.max(TREE_WIDTH_MIN, origin.startW + (ev.clientX - origin.startX)),
+      );
+      setTreeWidth(next);
+    };
+    const up = () => {
+      dragRef.current = null;
+      window.removeEventListener('pointermove', move);
+      window.removeEventListener('pointerup', up);
+      setTreeWidth((w) => {
+        try {
+          localStorage.setItem(TREE_WIDTH_KEY, String(w));
+        } catch {
+          /* ignore */
+        }
+        return w;
+      });
+    };
+    window.addEventListener('pointermove', move);
+    window.addEventListener('pointerup', up);
+  }, [treeWidth]);
+
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <PageHeader
@@ -325,8 +379,11 @@ export function MenuManagePage() {
         }
       />
 
-      <div className="flex min-h-0 flex-1 gap-3">
-        <aside className="flex w-72 shrink-0 flex-col overflow-hidden rounded-lg border bg-card">
+      <div className="flex min-h-0 flex-1">
+        <aside
+          style={{ width: treeWidth }}
+          className="flex shrink-0 flex-col overflow-hidden rounded-lg border bg-card"
+        >
           <div className="space-y-2 border-b p-2">
             <div className="relative">
               <Search className="pointer-events-none absolute left-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
@@ -441,6 +498,17 @@ export function MenuManagePage() {
             )}
           </div>
         </aside>
+
+        <div
+          role="separator"
+          aria-orientation="vertical"
+          aria-label="调整菜单树宽度"
+          aria-valuemin={TREE_WIDTH_MIN}
+          aria-valuemax={TREE_WIDTH_MAX}
+          aria-valuenow={treeWidth}
+          onPointerDown={onTreeResizePointerDown}
+          className="mx-0.5 w-1.5 shrink-0 cursor-col-resize rounded-full bg-border/60 transition-colors hover:bg-primary/40 active:bg-primary/50"
+        />
 
         <div className="min-w-0 flex-1 overflow-auto rounded-lg border bg-table-surface p-4">
           {!selected ? (
@@ -751,8 +819,8 @@ export function MenuManagePage() {
               </p>
               <p className="text-muted-foreground">
                 {(delTarget.children?.length ?? 0) > 0
-                  ? `该节点包含 ${delTarget.children?.length} 个子节点，删除将一并移除。`
-                  : '删除后不可恢复。'}
+                  ? `该节点含 ${delTarget.children?.length} 个子节点，将连同子树、接口绑定与角色菜单授权一并永久删除，不可恢复。`
+                  : '将永久删除该节点，并清除其接口绑定与角色菜单授权，不可恢复。'}
               </p>
             </div>
             <div className="flex justify-end gap-2 border-t p-4">

@@ -4,7 +4,7 @@
 |----|------|
 | 子应用 | 独立仓 `indoor-map`（Nest `:3000` + Vite 静态） |
 | 壳 | `mis-admin-web` · `@micro-zoe/micro-app` · `sys_app.code=imap` |
-| API | 门户同源 `/api/v1/imap/**` → Gateway → BFF → Nest `/api/v1/**` |
+| API | 门户同源（阶段1：`/mis/api/v1/imap/**`）→ Gateway → BFF → Nest `/api/v1/**`；子路径总览见 [mis-subpath-deploy.md](mis-subpath-deploy.md) |
 | 拓扑 | Nest / BFF 在 **S1**；壳静态与 Nginx / Gateway 在 **S2** |
 | 关联 | [prod-deploy.md](prod-deploy.md) § indoor-map；独立仓 `deploy/s1-systemd.md`；权限 [permissions.md](../api/permissions.md) §13 |
 

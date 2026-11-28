@@ -5,6 +5,7 @@ import { AppLayout } from '@/components/layout/app-layout';
 import { LoginPage } from '@/features/auth/login-page';
 import { ChangePasswordPage } from '@/features/auth/change-password-page';
 import { ProcessBarePage } from '@/features/taskflow/process-bare-page';
+import { getAppBase } from '@/lib/app-base';
 import { bootstrapSession } from '@/lib/auth/bootstrap';
 import { useAuthStore } from '@/stores/auth-store';
 import { AIProvider } from '@/features/ai/ai-context';
@@ -58,8 +59,9 @@ function SessionBootstrap({ children }: { children: React.ReactNode }) {
 }
 
 export function AppRouter() {
+  const basename = getAppBase() || undefined;
   return (
-    <BrowserRouter>
+    <BrowserRouter basename={basename}>
       <SessionBootstrap>
         <Routes>
           <Route element={<GuestRoute />}>

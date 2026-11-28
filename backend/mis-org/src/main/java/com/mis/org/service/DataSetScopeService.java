@@ -51,16 +51,19 @@ public class DataSetScopeService {
             SysEmployeeRepository employeeRepository,
             SysEmployeePostRepository employeePostRepository,
             SysPostRepository postRepository,
+            @Qualifier("plainRestClientBuilder") RestClient.Builder plainBuilder,
+            @Qualifier("loadBalancedRestClientBuilder") RestClient.Builder loadBalancedBuilder,
             OrgProperties properties) {
         this.iamDataScopeClient = iamDataScopeClient;
         this.deptRepository = deptRepository;
         this.employeeRepository = employeeRepository;
         this.employeePostRepository = employeePostRepository;
         this.postRepository = postRepository;
+        RestClient.Builder builder = properties.isIamDiscoveryEnabled() ? loadBalancedBuilder : plainBuilder;
         String baseUrl = properties.isIamDiscoveryEnabled()
                 ? "http://" + properties.getIamServiceId()
                 : properties.getIamBaseUrl();
-        this.iamRestClient = RestClient.builder().baseUrl(baseUrl).build();
+        this.iamRestClient = builder.baseUrl(baseUrl).build();
     }
 
     @Transactional(readOnly = true)

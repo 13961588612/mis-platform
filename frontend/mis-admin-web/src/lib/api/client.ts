@@ -3,14 +3,15 @@ import type { ApiResult } from '@/types/api';
 import { useAuthStore } from '@/stores/auth-store';
 import { recordAuthKick } from '@/lib/auth/auth-kick-log';
 import { getLastRefreshError, refreshAccessToken } from '@/lib/auth/refresh-token';
+import { apiV1Base, joinAppPath } from '@/lib/app-base';
 
 const api = axios.create({
-  baseURL: '/api/v1',
   timeout: 15000,
   withCredentials: true,
 });
 
 api.interceptors.request.use((config: InternalAxiosRequestConfig) => {
+  config.baseURL = apiV1Base();
   const token = useAuthStore.getState().accessToken;
   if (token) {
     config.headers.Authorization = `Bearer ${token}`;
@@ -50,7 +51,7 @@ api.interceptors.response.use(
         bizMessage: error.response?.data?.message,
         refreshError: getLastRefreshError() ?? undefined,
       });
-      window.location.href = '/login';
+      window.location.href = joinAppPath('/login');
       return Promise.reject(error);
     }
     original.headers.Authorization = `Bearer ${newToken}`;

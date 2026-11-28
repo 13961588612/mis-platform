@@ -8,8 +8,8 @@ const reconDirect = process.env.VITE_RECON_DIRECT === '1';
 
 export default defineConfig({
   plugins: [react()],
-  // 子路径部署（如 Nginx 的 /recon/）用 VITE_BASE 指定，需与 router.tsx 的 basename 兜底一致；
-  // 默认根路径。示例：$env:VITE_BASE='/recon/'; pnpm build
+  // 子路径部署用 VITE_BASE（阶段1 生产：/mis/recon/），须与壳 ENTRY、nginx location 一致；
+  // 默认根路径。示例：$env:VITE_BASE='/mis/recon/'; pnpm build
   base: process.env.VITE_BASE ?? '/',
   resolve: {
     alias: {

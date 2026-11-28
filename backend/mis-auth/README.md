@@ -27,7 +27,7 @@ mis:
     default-client-id: web
     refresh-cookie-prefix: mis_refresh_
     cookie:
-      path: /
+      path: ${AUTH_COOKIE_PATH:/}   # 生产 /mis 入口设 AUTH_COOKIE_PATH=/mis
       same-site: Strict
       secure: false   # 生产建议 true
     audit-enabled: true

@@ -5,6 +5,7 @@ import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
+import java.util.Collection;
 import java.util.List;
 
 public interface SysMenuApiRepository extends JpaRepository<SysMenuApi, Long> {
@@ -63,4 +64,7 @@ public interface SysMenuApiRepository extends JpaRepository<SysMenuApi, Long> {
      * 删除某菜单的全部绑定行（全量替换删除步，须在 {@code @Transactional} 内调用）。
      */
     void deleteByMenuId(Long menuId);
+
+    /** 硬删菜单时批量清绑定。 */
+    void deleteByMenuIdIn(Collection<Long> menuIds);
 }
