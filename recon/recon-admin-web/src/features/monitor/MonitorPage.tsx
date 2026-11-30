@@ -6,7 +6,7 @@ import { runsApi } from '@/lib/api/reports';
 import { scenariosApi } from '@/lib/api/scenarios';
 import { datasourcesApi } from '@/lib/api/datasources';
 import { errMsg } from '@/lib/api/client';
-import type { ReconRunDetailRow } from '@/types/api';
+import type { PullRunDetailRow, ReconRunDetailRow } from '@/types/api';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Badge } from '@/components/ui/badge';
@@ -89,7 +89,7 @@ export function MonitorPage() {
   const [manualPullOpen, setManualPullOpen] = useState(false);
   const [manualReconOpen, setManualReconOpen] = useState(false);
   const [runDetailId, setRunDetailId] = useState<number | null>(null);
-  const [healthRow, setHealthRow] = useState<{ id: number; ds_code: string; health_status?: string | null; err_msg?: string | null } | null>(null);
+  const [healthRunId, setHealthRunId] = useState<number | null>(null);
 
   const { data: recon, isLoading: reconLoading, refetch: refetchRecon } = useQuery({
     queryKey: ['recon-runs', reconParams],
@@ -464,7 +464,7 @@ export function MonitorPage() {
                         <Button
                           variant="ghost"
                           size="sm"
-                          onClick={() => setHealthRow({ id: r.id, ds_code: r.ds_code, health_status: r.health_status, err_msg: r.err_msg })}
+                          onClick={() => setHealthRunId(r.id)}
                         >
                           <ActivitySquare className="mr-1 h-3.5 w-3.5" /> 健康详情
                         </Button>
@@ -775,7 +775,7 @@ export function MonitorPage() {
         onSubmit={(body) => manualRecon.mutate(body)}
       />
       <RunDetailDialog id={runDetailId} detail={runDetail} loading={runDetailLoading} onClose={() => setRunDetailId(null)} />
-      <PullHealthDialog row={healthRow} onClose={() => setHealthRow(null)} />
+      <PullHealthDialog id={healthRunId} onClose={() => setHealthRunId(null)} />
       <AlertContentDialog row={alertContent} onClose={() => setAlertContent(null)} />
     </div>
   );
@@ -1198,40 +1198,216 @@ function AlertContentDialog({
 
 /* ---------------- 拉取健康详情弹窗 ---------------- */
 
-function PullHealthDialog({
-  row,
-  onClose,
-}: {
-  row: { id: number; ds_code: string; health_status?: string | null; err_msg?: string | null } | null;
-  onClose: () => void;
-}) {
+/** health_detail_json 结构（HealthEvaluator + PullRunner 写入） */
+interface PullHealthDetail {
+  row_count?: number;
+  last_row_count?: number;
+  delta_pct?: number;
+  threshold?: number;
+  abs_threshold?: number;
+  abs_diff?: number;
+  allow_empty_hit?: boolean;
+  error_msg?: string;
+  /** PullRunner 写的是 JSON 字符串（数组被二次序列化），故再解析一次 */
+  error_rows?: string;
+}
+
+/** readiness_log 结构：{scenarioCode: {gateName: {type, result, degraded_reason}}} */
+interface ReadinessGate {
+  type?: string;
+  result?: string;
+  degraded_reason?: string;
+}
+
+function parseJsonObj<T>(json?: string | null): T | null {
+  if (!json) return null;
+  try {
+    return JSON.parse(json) as T;
+  } catch {
+    return null;
+  }
+}
+
+/** error_rows 是「字符串形式的 JSON 数组」，解析失败按单条文本处理 */
+function parseErrorRows(raw?: string | null): string[] {
+  if (!raw) return [];
+  try {
+    const arr = JSON.parse(raw) as unknown;
+    return Array.isArray(arr) ? arr.map((v) => String(v)) : [String(arr)];
+  } catch {
+    return [raw];
+  }
+}
+
+function durationText(start?: string | null, end?: string | null): string {
+  if (!start || !end) return '—';
+  const ms = new Date(end).getTime() - new Date(start).getTime();
+  if (!Number.isFinite(ms) || ms < 0) return '—';
+  return ms < 1000 ? `${ms} ms` : `${(ms / 1000).toFixed(1)} s`;
+}
+
+/** 一句话说明「为什么是这个健康状态」（run.health_status + health_detail_json） */
+function healthReason(run: PullRunDetailRow, d: PullHealthDetail | null): string {
+  const rows = d?.row_count ?? run.row_count;
+  const last = d?.last_row_count;
+  const delta = d?.delta_pct;
+  const absFloor = d?.abs_threshold;
+  const absDiff = d?.abs_diff ?? 0;
+  const hasBaseline = last != null && delta != null;
+  switch (run.health_status) {
+    case 'error':
+      return `拉取失败：${run.err_msg || d?.error_msg || '未记录失败原因'}`;
+    case 'empty':
+      return '窗口内 0 行，判定为空窗口（源库该时段无数据，或上游未产出）';
+    case 'degraded':
+      if (!hasBaseline) return '行数波动超过健康阈值（未记录对比基线）';
+      return (
+        `本轮 ${rows} 行，上次成功 ${last} 行，波动 ${delta}%` +
+        (absFloor ? `，绝对差 ${absDiff} 行 ≥ 下限 ${absFloor} 行` : '') +
+        `，超过阈值 ${d?.threshold ?? '—'}%`
+      );
+    case 'healthy':
+      if (rows === 0 && d?.allow_empty_hit) return '窗口内 0 行，落在允许空窗时段内，判健康';
+      if (!hasBaseline) return `本轮 ${rows} 行（无可比历史轮次，未做波动判定）`;
+      if (absFloor && absDiff < absFloor) {
+        return `本轮 ${rows} 行，较上次成功 ${last} 行波动 ${delta}%，但绝对差 ${absDiff} 行 < 下限 ${absFloor} 行，判健康`;
+      }
+      return `本轮 ${rows} 行，较上次成功 ${last} 行波动 ${delta}%，在阈值 ${d?.threshold ?? '—'}% 内`;
+    default:
+      return '未记录健康判定（运行中，或该轮早于健康评估落库）';
+  }
+}
+
+const GATE_RESULT: Record<string, { label: string; variant: 'success' | 'warning' | 'destructive' }> = {
+  PASS: { label: '通过', variant: 'success' },
+  DEGRADED: { label: '降级', variant: 'warning' },
+  NOT_READY: { label: '未就绪', variant: 'destructive' },
+};
+
+function PullHealthDialog({ id, onClose }: { id: number | null; onClose: () => void }) {
+  const { data, isLoading } = useQuery({
+    queryKey: ['pull-run-detail', id],
+    queryFn: () => runsApi.pullRunDetail(id!),
+    enabled: id != null,
+  });
+  const detail = useMemo(() => parseJsonObj<PullHealthDetail>(data?.health_detail_json), [data?.health_detail_json]);
+  const errorRows = useMemo(() => parseErrorRows(detail?.error_rows), [detail?.error_rows]);
+  const readiness = useMemo(
+    () => parseJsonObj<Record<string, Record<string, ReadinessGate>>>(data?.readiness_log) ?? {},
+    [data?.readiness_log],
+  );
+  const gateRows = useMemo(() => {
+    const out: Array<{ scenario: string; gate: string } & ReadinessGate> = [];
+    for (const [scenario, gates] of Object.entries(readiness)) {
+      for (const [gate, g] of Object.entries(gates ?? {})) {
+        out.push({ scenario, gate, ...g });
+      }
+    }
+    return out;
+  }, [readiness]);
+
   return (
-    <Dialog open={row != null} onOpenChange={(open) => !open && onClose()}>
-      <DialogContent>
+    <Dialog open={id != null} onOpenChange={(open) => !open && onClose()}>
+      <DialogContent className="max-w-2xl">
         <DialogHeader>
-          <DialogTitle>拉取健康详情 #{row?.id ?? ''}</DialogTitle>
-          <DialogDescription>pull_run 健康状态与错误信息</DialogDescription>
+          <DialogTitle>拉取健康详情 #{id ?? ''}</DialogTitle>
+          <DialogDescription>
+            判定依据来自 health_detail_json，就绪门来自 readiness_log，异常行为本轮入库失败原因
+          </DialogDescription>
         </DialogHeader>
-        <div className="grid gap-2 text-xs">
-          <div className="flex items-center justify-between">
-            <span className="text-muted-foreground">数据源</span>
-            <span className="font-mono">{row?.ds_code ?? '-'}</span>
+        {isLoading && <div className="py-8 text-center text-sm text-muted-foreground">加载中…</div>}
+        {!isLoading && !data && <div className="py-8 text-center text-sm text-muted-foreground">暂无数据</div>}
+        {!isLoading && data && (
+          <div className="grid gap-4">
+            {/* 判定 */}
+            <div className="rounded-md border bg-muted/30 p-3">
+              <div className="flex items-start gap-2">
+                {data.health_status ? <HealthBadge status={data.health_status} /> : <Badge variant="secondary">未记录</Badge>}
+                <span className="text-[13px] leading-5">{healthReason(data, detail)}</span>
+              </div>
+            </div>
+
+            {/* 执行信息 */}
+            <div className="grid grid-cols-2 gap-x-4 gap-y-2 text-xs sm:grid-cols-3">
+              <Field label="数据源" value={data.ds_code} mono />
+              <Field label="运行状态" value={RUN_BADGE[data.status]?.label ?? data.status} />
+              <Field label="行数（新增/更新）" value={`${data.row_count}（+${data.insert_count}/${data.update_count}）`} mono />
+              <Field label="拉取窗口" value={`${fmt(data.window_start)} ~ ${fmt(data.window_end)}`} mono wide />
+              <Field label="起止时间" value={`${fmt(data.started_at)} ~ ${fmt(data.finished_at)}`} mono wide />
+              <Field label="耗时" value={durationText(data.started_at, data.finished_at)} mono />
+              <Field label="源库时钟偏差" value={data.clock_skew_ms == null ? '—（未采集）' : `${data.clock_skew_ms} ms`} mono />
+            </div>
+
+            {/* 就绪门 */}
+            <div>
+              <div className="mb-1.5 text-xs font-medium text-muted-foreground">
+                就绪门 · {data.readiness_passed === 1 ? '通过' : data.readiness_degraded === 1 ? '降级通过（等待超时，继续拉取）' : '未记录'}
+              </div>
+              {gateRows.length === 0 ? (
+                <div className="rounded border border-dashed p-3 text-center text-xs text-muted-foreground">
+                  无 gate 检查记录（该数据源未被启用的场景引用，或无就绪门配置）
+                </div>
+              ) : (
+                <Table>
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead>场景</TableHead>
+                      <TableHead>检查项</TableHead>
+                      <TableHead>类型</TableHead>
+                      <TableHead>结果</TableHead>
+                      <TableHead>说明</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {gateRows.map((g) => (
+                      <TableRow key={`${g.scenario}:${g.gate}`}>
+                        <TableCell className="font-mono text-xs">{g.scenario}</TableCell>
+                        <TableCell className="font-mono text-xs">{g.gate}</TableCell>
+                        <TableCell className="text-xs text-muted-foreground">{g.type ?? '-'}</TableCell>
+                        <TableCell>
+                          <Badge variant={GATE_RESULT[g.result ?? '']?.variant ?? 'secondary'}>
+                            {GATE_RESULT[g.result ?? '']?.label ?? g.result ?? '-'}
+                          </Badge>
+                        </TableCell>
+                        <TableCell className="text-xs text-muted-foreground">{g.degraded_reason ?? '-'}</TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              )}
+            </div>
+
+            {/* 异常行 */}
+            <div>
+              <div className="mb-1.5 text-xs font-medium text-muted-foreground">入库异常行 · {errorRows.length} 条</div>
+              {errorRows.length === 0 ? (
+                <div className="rounded border border-dashed p-3 text-center text-xs text-muted-foreground">
+                  {data.status === 'success' ? '本轮入库无异常行' : '拉取失败时不记录行级明细，见上方失败原因'}
+                </div>
+              ) : (
+                <ul className="max-h-40 space-y-1 overflow-auto rounded border bg-muted/20 p-2">
+                  {errorRows.map((r, i) => (
+                    <li key={i} className="font-mono text-[11px] leading-4">{r}</li>
+                  ))}
+                </ul>
+              )}
+            </div>
           </div>
-          <div className="flex items-center justify-between">
-            <span className="text-muted-foreground">健康状态</span>
-            {row?.health_status ? <HealthBadge status={row.health_status} /> : <span>-</span>}
-          </div>
-          <div className="flex items-center justify-between gap-4">
-            <span className="text-muted-foreground">错误信息</span>
-            <span className="max-w-[240px] truncate text-right" title={row?.err_msg ?? ''}>
-              {row?.err_msg || '-'}
-            </span>
-          </div>
-        </div>
+        )}
         <DialogFooter>
           <Button variant="outline" onClick={onClose}>关闭</Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>
+  );
+}
+
+/** 详情只读字段（label + value） */
+function Field({ label, value, mono, wide }: { label: string; value: string; mono?: boolean; wide?: boolean }) {
+  return (
+    <div className={wide ? 'col-span-2 sm:col-span-3' : ''}>
+      <div className="text-muted-foreground">{label}</div>
+      <div className={mono ? 'font-mono' : ''}>{value}</div>
+    </div>
   );
 }

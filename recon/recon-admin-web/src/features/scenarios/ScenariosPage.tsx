@@ -40,7 +40,8 @@ interface ScnForm {
   cron_expr: string;
   report_cron: string;
   pending_max_wait_hours: string;
-  pool_max_age_hours: string;
+  pool_max_age_days: string;
+  compare_start: string;
   hooks_json: string;
   enabled: number;
 }
@@ -51,7 +52,8 @@ const EMPTY_SCN: ScnForm = {
   cron_expr: '',
   report_cron: '',
   pending_max_wait_hours: '24',
-  pool_max_age_hours: '72',
+  pool_max_age_days: '30',
+  compare_start: '',
   hooks_json: '',
   enabled: 1,
 };
@@ -64,7 +66,8 @@ function scnToForm(s?: ReconScenario): ScnForm {
     cron_expr: s.cron_expr ?? '',
     report_cron: s.report_cron ?? '',
     pending_max_wait_hours: s.pending_max_wait_hours?.toString() ?? '24',
-    pool_max_age_hours: s.pool_max_age_hours?.toString() ?? '72',
+    pool_max_age_days: s.pool_max_age_days?.toString() ?? '30',
+    compare_start: s.compare_start ? s.compare_start.slice(0, 16) : '',
     hooks_json: prettyJson(s.hooks_json),
     enabled: s.enabled,
   };
@@ -164,7 +167,8 @@ export function ScenariosPage() {
       cron_expr: scnForm.cron_expr.trim() || undefined,
       report_cron: scnForm.report_cron.trim() || undefined,
       pending_max_wait_hours: Number(scnForm.pending_max_wait_hours) || 24,
-      pool_max_age_hours: Number(scnForm.pool_max_age_hours) || 72,
+      pool_max_age_days: Number(scnForm.pool_max_age_days) || 30,
+      compare_start: scnForm.compare_start.trim() || undefined,
       /* hooks_json：占位能力（MVP 不开放配置），UI 已隐藏，编辑时原样带回、保存原样回传以不破坏已有数据 */
       hooks_json: scnForm.hooks_json.trim() || undefined,
       enabled: scnForm.enabled,
@@ -260,7 +264,7 @@ export function ScenariosPage() {
                 <div>
                   cron：<span className="font-mono">{current.cron_expr || '未配置（仅手动触发）'}</span>
                   {' · '}pending 确认等待：<span className="font-mono">{current.pending_max_wait_hours ?? 24}h</span>
-                  {' · '}池账龄：<span className="font-mono">{current.pool_max_age_hours ?? 72}h</span>
+                  {' · '}池账龄：<span className="font-mono">{current.pool_max_age_days ?? 30}天</span>
                 </div>
                 <div>
                   状态：{current.enabled === 1 ? '启用' : '停用'}
@@ -405,12 +409,21 @@ export function ScenariosPage() {
                 <p className="f-note">差异待人工确认的最长等待时间，超时自动归为池异常</p>
               </div>
               <div className="space-y-1.5">
-                <Label>池账龄（小时）</Label>
+                <Label>池账龄（天）</Label>
                 <Input
-                  value={scnForm.pool_max_age_hours}
-                  onChange={(e) => setScnForm({ ...scnForm, pool_max_age_hours: e.target.value })}
+                  value={scnForm.pool_max_age_days}
+                  onChange={(e) => setScnForm({ ...scnForm, pool_max_age_days: e.target.value })}
                 />
-                <p className="f-note">对账结果池中记录的最长保留时间</p>
+                <p className="f-note">未平差异在池中的最长保留天数，超龄不再参与自动比对</p>
+              </div>
+              <div className="space-y-1.5">
+                <Label>对账起始边界</Label>
+                <Input
+                  type="datetime-local"
+                  value={scnForm.compare_start}
+                  onChange={(e) => setScnForm({ ...scnForm, compare_start: e.target.value })}
+                />
+                <p className="f-note">早于该时刻的数据不参与对账、不产生单边差异；留空=不限制</p>
               </div>
               <div className="space-y-1.5">
                 <Label>状态</Label>

@@ -8,6 +8,7 @@ import com.mis.recon.repository.CheckRepository;
 import com.mis.recon.repository.ScenarioRepository;
 import org.springframework.stereotype.Component;
 
+import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -31,6 +32,7 @@ public class ConfigSnapshot {
         public String onDegraded = "proceed";
         public String onEmpty = "proceed";
         public String onError = "proceed";
+        public LocalDateTime compareStart;   // 对账起始边界：record_time 早于该时刻的行不新建单边差异
         public List<CheckSpec> checks = new ArrayList<>();
         public Set<String> usesDsCodes = new HashSet<>();   // 健康闸门：本场景全部使用 ds
     }
@@ -58,6 +60,8 @@ public class ConfigSnapshot {
         public String timeField;
         public String start;       // time_window 窗口（绝对时间或相对表达式）
         public String end;
+        /** 数据源级行过滤：命中的行不进入对账数据集（来源 fetch_config_json.row_filter） */
+        public List<RowFilter> rowFilter = new ArrayList<>();
     }
 
     private final ScenarioRepository scenarioRepo;
@@ -83,6 +87,7 @@ public class ConfigSnapshot {
             loaded.pendingMaxWaitHours = scenario.getPendingMaxWaitHours();
         }
         loaded.onDegraded = scenario.getOnDegraded() == null ? "proceed" : scenario.getOnDegraded();
+        loaded.compareStart = scenario.getCompareStart();
         loaded.onEmpty = scenario.getOnEmpty() == null ? "proceed" : scenario.getOnEmpty();
         loaded.onError = scenario.getOnError() == null ? "proceed" : scenario.getOnError();
 

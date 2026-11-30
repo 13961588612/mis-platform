@@ -1,17 +1,13 @@
 import { useMemo, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Check, GitCompareArrows, RefreshCw } from 'lucide-react';
-import { toast } from 'sonner';
+import { useQuery } from '@tanstack/react-query';
+import { GitCompareArrows, RefreshCw } from 'lucide-react';
 import { diffsApi } from '@/lib/api/diffs';
 import { syncShellRoute } from '@/lib/router/shell-nav';
-import { PermissionGate } from '@/components/auth/permission-gate';
-import { P } from '@/lib/permissions';
 import { checksApi } from '@/lib/api/checks';
 import { scenariosApi } from '@/lib/api/scenarios';
-import { errMsg } from '@/lib/api/client';
-import { centsToYuan, prettyJson } from '@/lib/utils';
-import type { DiffHandleReq, DiffQueryParams, DiffStatus, DiffType, HandleStatus } from '@/types/api';
+import { centsToYuan } from '@/lib/utils';
+import type { DiffQueryParams, DiffStatus, DiffType, HandleStatus } from '@/types/api';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
@@ -88,8 +84,6 @@ export function DiffsPage() {
   const urlFilters = useMemo(() => filtersFromUrl(searchParams), [searchParams]);
   const [params, setParams] = useState<DiffQueryParams>(() => buildParams(urlFilters));
   const [filters, setFilters] = useState<FilterState>(urlFilters);
-  const [expanded, setExpanded] = useState<number | null>(null);
-  const [handleForm, setHandleForm] = useState<DiffHandleReq>({ handle_status: 'handled', remark: '' });
 
   const { data, isLoading, refetch } = useQuery({
     queryKey: ['diffs', params],
@@ -112,21 +106,15 @@ export function DiffsPage() {
     queryFn: () => diffsApi.stats(params.scenarioCode),
   });
 
-  const qc = useQueryClient();
-  const handleDiff = useMutation({
-    mutationFn: ({ id, body }: { id: number; body: DiffHandleReq }) => diffsApi.handle(id, body),
-    onSuccess: () => {
-      toast.success('差异已处理');
-      setExpanded(null);
-      qc.invalidateQueries({ queryKey: ['diffs'] });
-      qc.invalidateQueries({ queryKey: ['diff-stats'] });
-      refetch();
-    },
-    onError: (e) => toast.error(errMsg(e)),
-  });
-
   function applyFilter() {
-    setParams(buildParams(filters));
+    const next = buildParams(filters);
+    // 参数未变时 setParams 不会改变 queryKey，React Query 由缓存直接返回、不会重新请求，
+    // 表现就是"再点一次查询没反应"；这时显式 refetch 一次。
+    const unchanged = JSON.stringify(next) === JSON.stringify(params);
+    setParams(next);
+    if (unchanged) {
+      refetch();
+    }
   }
 
   function resetFilter() {
@@ -193,7 +181,7 @@ export function DiffsPage() {
               差异处理
               <span className="text-[11px] font-normal text-muted-foreground">（差异处理 · 列表视图）</span>
             </CardTitle>
-            <CardDescription>只读查询 + 人工处理（T07）；匹配键支持模糊搜索</CardDescription>
+            <CardDescription>只读查询（点行进入差异详情处理）；匹配键支持模糊搜索</CardDescription>
           </div>
           <Button variant="outline" size="sm" onClick={() => refetch()}>
             <RefreshCw className="mr-1 h-3.5 w-3.5" /> 刷新
@@ -256,7 +244,9 @@ export function DiffsPage() {
               >
                 <option value="">处理:全部</option>
                 <option value="unhandled">未处理</option>
-                <option value="handled">已处理</option>
+                <option value="handled">已处理（全部）</option>
+                <option value="ignored">已忽略</option>
+                <option value="false_positive">误报</option>
               </select>
               <Input
                 placeholder="匹配键 / hash 模糊"
@@ -339,120 +329,53 @@ export function DiffsPage() {
                 const st = STATUS_BADGE[row.status] ?? { label: row.status, variant: 'default' as const };
                 const tp = TYPE_BADGE[row.diff_type] ?? { label: row.diff_type, variant: 'default' as const };
                 const hd = HANDLE_BADGE[row.handle_status] ?? { label: row.handle_status, variant: 'default' as const };
-                const open = expanded === row.id;
                 return (
-                  <>
-                    <TableRow
-                      key={row.id}
-                      className="cursor-pointer"
-                      onClick={() => setExpanded(open ? null : row.id)}
-                    >
-                      <TableCell>
-                        <div className="text-[13px] font-medium">{row.scenario_code}</div>
-                        <div className="font-mono text-[11px] text-muted-foreground">{row.check_name}</div>
-                      </TableCell>
-                      <TableCell className="max-w-[200px]">
-                        <div className="truncate font-mono text-xs" title={row.match_key_display}>
-                          {row.match_key_display || row.raw_key || row.match_key_hash?.slice(0, 16)}
-                        </div>
-                      </TableCell>
-                      <TableCell>
-                        <Badge variant={tp.variant}>{tp.label}</Badge>
-                      </TableCell>
-                      <TableCell>
-                        <Badge variant={st.variant}>{st.label}</Badge>
-                      </TableCell>
-                      <TableCell>
-                        <Badge variant={hd.variant}>{hd.label}</Badge>
-                      </TableCell>
-                      <TableCell className="text-right font-mono text-xs">
-                        {centsToYuan(row.diff_amount_cent)}
-                      </TableCell>
-                      <TableCell className="text-right font-mono text-xs">
-                        {row.diff_point != null && row.diff_point > 0 ? row.diff_point : '-'}
-                      </TableCell>
-                      <TableCell className="whitespace-nowrap font-mono text-[11px] text-muted-foreground">
-                        {row.first_seen_at?.replace('T', ' ').slice(0, 19)}
-                      </TableCell>
-                      <TableCell className="text-right">
-                        <button
-                          className="text-xs text-blue-600 hover:underline"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            if (!syncShellRoute(`/diffs/${row.id}`)) navigate(`/diffs/${row.id}`);
-                          }}
-                        >
-                          详情
-                        </button>
-                      </TableCell>
-                    </TableRow>
-                    {open && (
-                      <TableRow key={`${row.id}-detail`}>
-                        <TableCell colSpan={9} className="bg-muted/40">
-                          <div className="grid grid-cols-2 gap-3 text-xs">
-                            <div>
-                              <div className="mb-1 font-semibold text-muted-foreground">差异描述</div>
-                              <pre className="whitespace-pre-wrap rounded bg-card p-2 text-foreground">
-                                {row.diff_desc || '-'}
-                              </pre>
-                            </div>
-                            <div>
-                              <div className="mb-1 font-semibold text-muted-foreground">左右值（JSON）</div>
-                              <div className="grid grid-cols-2 gap-2">
-                                <pre className="max-h-40 overflow-auto whitespace-pre-wrap rounded bg-card p-2 font-mono text-[11px]">
-                                  左侧{'\n'}{prettyJson(row.left_value_json) || '-'}
-                                </pre>
-                                <pre className="max-h-40 overflow-auto whitespace-pre-wrap rounded bg-card p-2 font-mono text-[11px]">
-                                  右侧{'\n'}{prettyJson(row.right_value_json) || '-'}
-                                </pre>
-                              </div>
-                            </div>
-                          </div>
-                          <div className="mt-2 text-[11px] text-muted-foreground">
-                            诊断：
-                            <pre className="mt-1 max-h-32 overflow-auto whitespace-pre-wrap rounded bg-card p-2 font-mono">
-                              {prettyJson(row.diff_diagnosis_json) || '-'}
-                            </pre>
-                          </div>
-                          {row.handle_status === 'unhandled' && (
-                            <div className="mt-3 flex flex-wrap items-end gap-2 rounded border border-dashed p-3">
-                              <div className="grid gap-1">
-                                <span className="text-[11px] text-muted-foreground">处理结论</span>
-                                <select
-                                  className="flex h-9 rounded-md border border-input bg-card px-3 text-sm"
-                                  value={handleForm.handle_status}
-                                  onChange={(e) =>
-                                    setHandleForm({ ...handleForm, handle_status: e.target.value as DiffHandleReq['handle_status'] })
-                                  }
-                                >
-                                  <option value="handled">已处理（对账侧修正）</option>
-                                  <option value="ignored">忽略（业务允许）</option>
-                                  <option value="false_positive">误报</option>
-                                </select>
-                              </div>
-                              <div className="min-w-[220px] flex-1 grid gap-1">
-                                <span className="text-[11px] text-muted-foreground">备注</span>
-                                <Input
-                                  placeholder="处理说明（可选）"
-                                  value={handleForm.remark ?? ''}
-                                  onChange={(e) => setHandleForm({ ...handleForm, remark: e.target.value })}
-                                />
-                              </div>
-                              <PermissionGate permission={P.DIFF.CONFIRM}>
-                                <Button
-                                  size="sm"
-                                  disabled={handleDiff.isPending}
-                                  onClick={() => handleDiff.mutate({ id: row.id!, body: handleForm })}
-                                >
-                                  <Check className="mr-1 h-3.5 w-3.5" /> 确认处理
-                                </Button>
-                              </PermissionGate>
-                            </div>
-                          )}
-                        </TableCell>
-                      </TableRow>
-                    )}
-                  </>
+                  <TableRow
+                    key={row.id}
+                    className="cursor-pointer"
+                    onClick={() => {
+                      if (!syncShellRoute(`/diffs/${row.id}`)) navigate(`/diffs/${row.id}`);
+                    }}
+                  >
+                    <TableCell>
+                      <div className="text-[13px] font-medium">{row.scenario_code}</div>
+                      <div className="font-mono text-[11px] text-muted-foreground">{row.check_name}</div>
+                    </TableCell>
+                    <TableCell className="max-w-[200px]">
+                      <div className="truncate font-mono text-xs" title={row.match_key_display}>
+                        {row.match_key_display || row.raw_key || row.match_key_hash?.slice(0, 16)}
+                      </div>
+                    </TableCell>
+                    <TableCell>
+                      <Badge variant={tp.variant}>{tp.label}</Badge>
+                    </TableCell>
+                    <TableCell>
+                      <Badge variant={st.variant}>{st.label}</Badge>
+                    </TableCell>
+                    <TableCell>
+                      <Badge variant={hd.variant}>{hd.label}</Badge>
+                    </TableCell>
+                    <TableCell className="text-right font-mono text-xs">
+                      {centsToYuan(row.diff_amount_cent)}
+                    </TableCell>
+                    <TableCell className="text-right font-mono text-xs">
+                      {row.diff_point != null && row.diff_point > 0 ? row.diff_point : '-'}
+                    </TableCell>
+                    <TableCell className="whitespace-nowrap font-mono text-[11px] text-muted-foreground">
+                      {row.first_seen_at?.replace('T', ' ').slice(0, 19)}
+                    </TableCell>
+                    <TableCell className="text-right">
+                      <button
+                        className="text-xs text-blue-600 hover:underline"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          if (!syncShellRoute(`/diffs/${row.id}`)) navigate(`/diffs/${row.id}`);
+                        }}
+                      >
+                        详情
+                      </button>
+                    </TableCell>
+                  </TableRow>
                 );
               })}
             </TableBody>

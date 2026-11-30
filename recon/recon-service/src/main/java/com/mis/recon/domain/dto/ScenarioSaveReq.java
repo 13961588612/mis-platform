@@ -44,5 +44,8 @@ public class ScenarioSaveReq {
 
     private String onError;
 
+    /** 对账起始边界（yyyy-MM-dd HH:mm:ss / yyyy-MM-ddTHH:mm），留空=不限制 */
+    private String compareStart;
+
     private Boolean enabled;
 }

@@ -70,7 +70,7 @@ class SumCheckVerdictTest {
     }
 
     private DetailDao.IdentityState state(String status) {
-        return new DetailDao.IdentityState(7L, "field_mismatch", status, null, null, null, 0);
+        return new DetailDao.IdentityState(7L, "field_mismatch", status, null, null, null, 0, 0);
     }
 
     private CompareResult mismatch() {

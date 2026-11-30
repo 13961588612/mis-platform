@@ -75,6 +75,10 @@ public class ReconScenario {
     @Column(name = "on_error", length = 16)
     private String onError;
 
+    /** 对账起始边界：record_time 早于该时刻的行不新建单边差异（NULL=不限制） */
+    @Column(name = "compare_start")
+    private LocalDateTime compareStart;
+
     @Column
     private Integer enabled;
 

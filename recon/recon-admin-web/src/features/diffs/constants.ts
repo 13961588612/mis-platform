@@ -8,11 +8,15 @@ export const STATUS_BADGE: Record<DiffStatus, { label: string; variant: 'warning
   deferred: { label: '已延期', variant: 'secondary' },
 };
 
-/** 差异类型中文标签 */
+/**
+ * 差异类型中文标签。
+ * 注意：diff_type 按"缺失的侧"命名（与后端 VerdictService / DiffDescBuilder 一致）：
+ * unmatched_left = 左侧缺失 = 右有左无 = 仅右端有；unmatched_right 反之。
+ */
 export const DIFF_TYPE_LABEL: Record<DiffType, string> = {
   field_mismatch: '字段不符',
-  unmatched_left: '仅左端有',
-  unmatched_right: '仅右端有',
+  unmatched_left: '仅右端有',
+  unmatched_right: '仅左端有',
   anomaly: '异常',
   custom_check: '整检查自定义',
 };

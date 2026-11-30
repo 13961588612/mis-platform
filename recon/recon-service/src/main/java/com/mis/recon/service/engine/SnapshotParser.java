@@ -153,6 +153,7 @@ public class SnapshotParser {
                 log.warn("consume alias {} 缺 ds_code，跳过该 check 消费条目", alias);
                 continue;
             }
+            c.rowFilter = loadRowFilter(c.dsCode);
             result.put(alias, c);
             spec.consumes.add(c);
             if ("time_window".equals(c.mode)) {
@@ -327,6 +328,19 @@ public class SnapshotParser {
             }
         }
         return rules;
+    }
+
+    /** 数据源 fetch_config_json.row_filter → 行过滤条件（命中即排除出对账数据集；台账不变） */
+    private List<RowFilter> loadRowFilter(String dsCode) {
+        ReconDatasource ds = datasourceRepo.findByDsCode(dsCode).orElse(null);
+        if (ds == null) {
+            return new ArrayList<>();
+        }
+        JsonNode cfg = parse(ds.getFetchConfigJson());
+        if (cfg == null || !cfg.isObject()) {
+            return new ArrayList<>();
+        }
+        return RowFilter.parse(cfg.path("row_filter"));
     }
 
     /** amount_fields_json → "alias.field" → unit（is_amount=true 转分用） */

@@ -13,6 +13,7 @@ import { prettyJson, parseJsonField } from '@/lib/utils';
 import type { ProbeResp, ReconDatasource, RebuildResp, SqlTestResp } from '@/types/api';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { FieldLabel } from '@/components/ui/field-label';
 import { Label } from '@/components/ui/label';
 import { DateTimeInput } from '@/components/ui/datetime-input';
 import { Textarea } from '@/components/ui/textarea';
@@ -75,6 +76,16 @@ interface FieldRow {
   is_sensitive: boolean; // 敏感
 }
 
+/**
+ * 行过滤条件（fetch_config_json.row_filter）：命中的行不参与对账（台账保留）。
+ * 字段名用源字段名（源 SQL 输出列名，与 record_data 同口径）。
+ */
+interface RowFilterItem {
+  field: string;
+  op: string; // not_null / is_null / eq / ne
+  value: string; // 仅 eq / ne 使用
+}
+
 /* ================= 表单状态（JSON 字符串 + 编辑态辅助） ================= */
 interface FormState {
   ds_code: string;
@@ -101,6 +112,7 @@ interface FormState {
   ft_biz_time_field: string; // db: 业务时间字段（可选）
   ft_class: string; // custom: 实现类
   ft_custom_json: string; // custom: 自定义参数
+  row_filters: RowFilterItem[]; // 行过滤条件（fetch_config_json.row_filter）
   rows: FieldRow[]; // 字段映射表格行
   rk_sep: string; // record_key 分隔符
   rk_selected: string[]; // record_key 勾选源字段
@@ -129,6 +141,7 @@ const EMPTY_FORM: FormState = {
   ft_biz_time_field: '',
   ft_class: '',
   ft_custom_json: '',
+  row_filters: [],
   rows: [],
   rk_sep: '_',
   rk_selected: [],
@@ -197,6 +210,37 @@ function customFetchFromJson(raw?: string | null): { ft_class: string; ft_custom
   }
 }
 
+/** fetch_config_json.row_filter → 行过滤条件（字段/操作符缺失的条目丢弃，与后端口径一致） */
+function rowFilterFromJson(raw?: string | null): RowFilterItem[] {
+  if (!raw) return [];
+  try {
+    const o = JSON.parse(raw);
+    const arr = o?.row_filter;
+    if (!Array.isArray(arr)) return [];
+    return arr
+      .filter((it) => it && typeof it === 'object' && it.field && it.op)
+      .map((it) => ({
+        field: String(it.field),
+        op: String(it.op),
+        value: it.value == null ? '' : String(it.value),
+      }));
+  } catch {
+    return [];
+  }
+}
+
+/** 表单行过滤条件 → row_filter JSON（空数组返回 undefined，便于从配置中删除该键） */
+function serializeRowFilter(filters: RowFilterItem[]): Array<Record<string, string>> | undefined {
+  const out = filters
+    .filter((r) => r.field.trim())
+    .map((r) => {
+      const item: Record<string, string> = { field: r.field.trim(), op: r.op };
+      if (r.op === 'eq' || r.op === 'ne') item.value = r.value;
+      return item;
+    });
+  return out.length ? out : undefined;
+}
+
 function toForm(row?: ReconDatasource): FormState {
   if (!row) return EMPTY_FORM;
   const db = dbFetchFromJson(row.fetch_config_json);
@@ -225,6 +269,7 @@ function toForm(row?: ReconDatasource): FormState {
     ft_biz_time_field: db?.ft_biz_time_field ?? '',
     ft_class: custom.ft_class,
     ft_custom_json: custom.ft_custom_json,
+    row_filters: rowFilterFromJson(row.fetch_config_json),
     rows: rowsFromFields(row.fields_json),
     rk_sep: rk.sep,
     rk_selected: rk.selected,
@@ -250,21 +295,33 @@ function parseSelectColumns(sql: string): string[] {
 
 /* ================= 序列化（submit 时） ================= */
 function serializeFetchConfig(f: FormState): string {
+  const rowFilter = serializeRowFilter(f.row_filters);
   if (f.fetch_type === 'db') {
     const o: Record<string, unknown> = { fetch_mode: f.ft_mode || 'time', sql: f.ft_sql };
     if (f.ft_one_sql.trim()) o.fetch_one_sql = f.ft_one_sql.trim();
     if (f.ft_fetch_time_field.trim()) o.fetch_time_field = f.ft_fetch_time_field.trim();
     if (f.ft_biz_time_field.trim()) o.biz_time_field = f.ft_biz_time_field.trim();
+    if (rowFilter) o.row_filter = rowFilter;
     return JSON.stringify(o);
   }
   if (f.fetch_type === 'custom') {
     const cfg = parseJsonField(f.ft_custom_json);
     const o: Record<string, unknown> = { class: f.ft_class.trim() };
     if (cfg.value !== null) o.config_json = cfg.value;
+    if (rowFilter) o.row_filter = rowFilter;
     return JSON.stringify(o);
   }
-  // api：ApiFetchEditor 结构化配置（取数层需求规格 §3.1）
-  return f.fetch_config_json.trim();
+  // api：ApiFetchEditor 结构化配置（取数层需求规格 §3.1）+ 行过滤（编辑器不感知该键，此处合并）
+  const raw = f.fetch_config_json.trim();
+  if (!raw) return raw;
+  try {
+    const o = JSON.parse(raw) as Record<string, unknown>;
+    if (rowFilter) o.row_filter = rowFilter;
+    else delete o.row_filter;
+    return JSON.stringify(o);
+  } catch {
+    return raw;
+  }
 }
 
 function serializeRecordKey(f: FormState): string {
@@ -349,6 +406,10 @@ function validate(f: FormState): string | null {
   }
   const cronErr = checkCron(f.pull_cron, '拉取 cron');
   if (cronErr) return cronErr;
+  for (const rf of f.row_filters) {
+    if (!rf.field.trim()) return '行过滤条件存在未选字段的条目';
+    if ((rf.op === 'eq' || rf.op === 'ne') && rf.value === '') return '行过滤条件：等于/不等于必须填值';
+  }
   if (f.health_rules_json.trim()) {
     const r = parseJsonField(f.health_rules_json);
     if (r.error) return `健康规则 JSON 非法：${r.error}`;
@@ -363,15 +424,18 @@ function validate(f: FormState): string | null {
 /* ================= 健康规则/金额声明的固定结构（表单化） ================= */
 interface HealthRules {
   row_count_delta_pct: string;
-  null_rate_threshold: string;
+  row_count_delta_abs: string; // 波动判降级的绝对行数差下限，0=只看百分比
   allow_empty: string; // "00:00-06:00" 或空
+  // 以下两项后端尚未实现（T06 扩展）：界面不暴露，仅原样读写以保留已配置的值
+  null_rate_threshold: string;
   deletion_detect: string; // none/soft_delete_field/window_absent
 }
 
 const EMPTY_HEALTH: HealthRules = {
   row_count_delta_pct: '50',
-  null_rate_threshold: '0.05',
+  row_count_delta_abs: '0',
   allow_empty: '',
+  null_rate_threshold: '0.05',
   deletion_detect: 'none',
 };
 
@@ -381,6 +445,7 @@ function healthFromJson(raw?: string | null): HealthRules {
     const o = JSON.parse(raw);
     return {
       row_count_delta_pct: String(o?.row_count_delta_pct ?? '50'),
+      row_count_delta_abs: String(o?.row_count_delta_abs ?? '0'),
       null_rate_threshold: String(o?.null_rate_threshold ?? '0.05'),
       allow_empty: String(o?.allow_empty ?? ''),
       deletion_detect: String(o?.deletion_detect ?? 'none'),
@@ -393,6 +458,7 @@ function healthFromJson(raw?: string | null): HealthRules {
 function serializeHealth(h: HealthRules): string {
   const o: Record<string, unknown> = {
     row_count_delta_pct: Number(h.row_count_delta_pct) || 50,
+    row_count_delta_abs: Number(h.row_count_delta_abs) || 0,
     null_rate_threshold: Number(h.null_rate_threshold) || 0.05,
     deletion_detect: h.deletion_detect || 'none',
   };
@@ -547,6 +613,7 @@ export function DatasourcesPage() {
     setHealth(EMPTY_HEALTH);
     setAmountRows([]);
     setFormError(null);
+    setSqlTestResult(null); // 上次的 SQL 检测结果不能带到下一个数据源
     setOpen(true);
   }
 
@@ -557,6 +624,7 @@ export function DatasourcesPage() {
     setHealth(healthFromJson(row.health_rules_json));
     setAmountRows(amountFromJson(row.amount_fields_json));
     setFormError(null);
+    setSqlTestResult(null);
     setOpen(true);
   }
 
@@ -807,7 +875,17 @@ export function DatasourcesPage() {
                   <Input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />
                 </div>
                 <div className="col-span-2 space-y-1.5">
-                  <Label>拉取类型 fetch_type *</Label>
+                  <FieldLabel
+                    hint={
+                      <>
+                        {form.fetch_type === 'db' && '数据库取数：引用连接 + 拉取 SQL（MVP 已实现）'}
+                        {form.fetch_type === 'api' && '接口取数：不经过连接层，在取数配置页填 URL/方法/鉴权/分页'}
+                        {form.fetch_type === 'custom' && '自定义取数：实现 CustomFetcher 接口的类 + 参数'}
+                      </>
+                    }
+                  >
+                    拉取类型 fetch_type *
+                  </FieldLabel>
                   <div className="flex gap-4 rounded-md border border-input bg-card px-3 py-2">
                     {(['db', 'api', 'custom'] as const).map((t) => (
                       <label key={t} className="flex cursor-pointer items-center gap-1.5 text-sm">
@@ -821,15 +899,10 @@ export function DatasourcesPage() {
                       </label>
                     ))}
                   </div>
-                  <p className="text-xs text-muted-foreground">
-                    {form.fetch_type === 'db' && '数据库取数：引用连接 + 拉取 SQL（MVP 已实现）'}
-                    {form.fetch_type === 'api' && '接口取数：不经过连接层，在取数配置页填 URL/方法/鉴权/分页'}
-                    {form.fetch_type === 'custom' && '自定义取数：实现 CustomFetcher 接口的类 + 参数'}
-                  </p>
                 </div>
                 {form.fetch_type === 'db' && (
                   <div className="space-y-1.5">
-                    <Label>连接 *</Label>
+                    <FieldLabel hint="下拉来自连接管理页；如无可用连接，先到连接管理页新建">连接 *</FieldLabel>
                     <select
                       className="flex h-9 w-full rounded-md border border-input bg-card px-3 text-sm"
                       value={form.conn_code}
@@ -851,7 +924,6 @@ export function DatasourcesPage() {
                         </option>
                       ))}
                     </select>
-                    <p className="text-xs text-muted-foreground">下拉来自连接管理页；如无可用连接，先到连接管理页新建</p>
                   </div>
                 )}
                 <div className="space-y-1.5">
@@ -880,7 +952,9 @@ export function DatasourcesPage() {
                 {form.fetch_type === 'db' && (
                   <>
                     <div className="space-y-1.5">
-                      <Label>拉取模式 fetch_mode *</Label>
+                      <FieldLabel hint="主键增量 pk / 全量 full 为后续形态，暂不开放（引擎当前仅支持 time）">
+                        拉取模式 fetch_mode *
+                      </FieldLabel>
                       <select
                         className="flex h-9 w-full rounded-md border border-input bg-card px-3 text-sm"
                         value={form.ft_mode}
@@ -888,9 +962,6 @@ export function DatasourcesPage() {
                       >
                         <option value="time">时间窗口增量（time）</option>
                       </select>
-                      <p className="text-xs text-muted-foreground">
-                        主键增量 pk / 全量 full 为后续形态，暂不开放（引擎当前仅支持 time）
-                      </p>
                     </div>
                     <div className="space-y-1.5">
                       <div className="flex items-center justify-between">
@@ -983,21 +1054,25 @@ export function DatasourcesPage() {
                 )}
                 {form.fetch_type === 'api' && (
                   <div className="space-y-1.5">
-                    <Label>api 取数配置 fetch_config_json *（不经过连接层）</Label>
+                    <FieldLabel hint='URL / 方法 / 鉴权 / 分页 / 请求头结构化配置，与原始 JSON 实时互通；连接引用列显示 "—"'>
+                      api 取数配置 fetch_config_json *（不经过连接层）
+                    </FieldLabel>
                     <ApiFetchEditor
                       value={form.fetch_config_json}
                       onChange={(j) => setForm({ ...form, fetch_config_json: j })}
                     />
-                    <p className="text-xs text-muted-foreground">
-                      URL / 方法 / 鉴权 / 分页 / 请求头结构化配置，与原始 JSON 实时互通；连接引用列显示 "—"
-                    </p>
                   </div>
                 )}
                 {form.fetch_type === 'custom' && (
                   <>
                     <div className="space-y-1.5">
                       <div className="flex items-center gap-2">
-                        <Label>自定义拉取实现类 class *（全限定类名）</Label>
+                        <FieldLabel
+                          className="flex-1"
+                          hint="保存时校验类可加载且实现 CustomFetcher 接口；窗口 / 分页 / 重试由实现类自理，不经过连接层"
+                        >
+                          自定义拉取实现类 class *（全限定类名）
+                        </FieldLabel>
                         <Button
                           type="button"
                           variant="outline"
@@ -1020,9 +1095,6 @@ export function DatasourcesPage() {
                         placeholder="com.mis.recon.custom.example.CsvDirFetcher"
                         onChange={(e) => setForm({ ...form, ft_class: e.target.value })}
                       />
-                      <p className="text-xs text-muted-foreground">
-                        保存时校验类可加载且实现 CustomFetcher 接口；窗口 / 分页 / 重试由实现类自理，不经过连接层
-                      </p>
                     </div>
                     <div className="space-y-1.5">
                       <Label>自定义参数 config_json（除 class 外键值原样传入）</Label>
@@ -1034,13 +1106,116 @@ export function DatasourcesPage() {
                     </div>
                   </>
                 )}
+                {/* 行过滤条件（数据源级）：命中即排除出对账数据集，台账仍保留 */}
+                <div className="space-y-2 rounded-md border border-dashed bg-muted/20 p-3">
+                  <div className="flex items-center justify-between">
+                    <FieldLabel
+                      hint="命中条件的行不参与对账（台账照常落库，审计完整）。典型场景：已取消/作废的流水（如 cancel_time 有值）。多条之间为或（任一命中即排除）。字段用源字段名。"
+                    >
+                      行过滤条件 row_filter（可选）
+                    </FieldLabel>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      className="h-6 text-[12px]"
+                      onClick={() =>
+                        setForm((f) => ({
+                          ...f,
+                          row_filters: [...f.row_filters, { field: '', op: 'not_null', value: '' }],
+                        }))
+                      }
+                    >
+                      <Plus className="mr-1 h-3 w-3" /> 添加条件
+                    </Button>
+                  </div>
+                  {form.row_filters.length === 0 ? (
+                    <p className="text-[12px] text-muted-foreground">未配置 —— 全部行参与对账</p>
+                  ) : (
+                    <div className="space-y-1.5">
+                      {form.row_filters.map((rf, i) => (
+                        <div key={i} className="flex items-center gap-2">
+                          <div className="flex-1">
+                            <Input
+                              className="h-8 font-mono text-[12px]"
+                              list="row-filter-field-options"
+                              placeholder="源字段名（如 cancel_time）"
+                              value={rf.field}
+                              onChange={(e) =>
+                                setForm((f) => ({
+                                  ...f,
+                                  row_filters: f.row_filters.map((x, k) =>
+                                    k === i ? { ...x, field: e.target.value } : x,
+                                  ),
+                                }))
+                              }
+                            />
+                          </div>
+                          <datalist id="row-filter-field-options">
+                            {fieldSourceOptions.map((s) => (
+                              <option key={s} value={s} />
+                            ))}
+                          </datalist>
+                          <select
+                            className="flex h-8 w-32 rounded-md border border-input bg-card px-2 text-[12px]"
+                            value={rf.op}
+                            onChange={(e) =>
+                              setForm((f) => ({
+                                ...f,
+                                row_filters: f.row_filters.map((x, k) =>
+                                  k === i ? { ...x, op: e.target.value } : x,
+                                ),
+                              }))
+                            }
+                          >
+                            <option value="not_null">不为空</option>
+                            <option value="is_null">为空</option>
+                            <option value="eq">等于</option>
+                            <option value="ne">不等于</option>
+                          </select>
+                          {rf.op === 'eq' || rf.op === 'ne' ? (
+                            <Input
+                              className="h-8 w-40 font-mono text-[12px]"
+                              placeholder="比较值"
+                              value={rf.value}
+                              onChange={(e) =>
+                                setForm((f) => ({
+                                  ...f,
+                                  row_filters: f.row_filters.map((x, k) =>
+                                    k === i ? { ...x, value: e.target.value } : x,
+                                  ),
+                                }))
+                              }
+                            />
+                          ) : (
+                            <div className="w-40" />
+                          )}
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="sm"
+                            className="h-8 w-8 p-0"
+                            onClick={() =>
+                              setForm((f) => ({ ...f, row_filters: f.row_filters.filter((_, k) => k !== i) }))
+                            }
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </Button>
+                        </div>
+                      ))}
+                      <p className="text-[11px] text-muted-foreground">
+                        常用示例：cancel_time「不为空」→ 已取消流水不参与对账；历史差异若因锚点被过滤会自动关闭（不再挂账）
+                      </p>
+                    </div>
+                  )}
+                </div>
               </TabsContent>
 
               {/* ---------- 字段映射（表格编辑器 + 生成器） ---------- */}
               <TabsContent value="fields" className="space-y-4 pt-3">
                 <div className="space-y-1.5">
                   <div className="flex items-center justify-between">
-                    <Label>字段映射 fields_json（表格编辑器）</Label>
+                    <FieldLabel hint="敏感字段默认不落台账或只落哈希">字段映射 fields_json（表格编辑器）</FieldLabel>
                     <div className="flex gap-2">
                       <Button variant="outline" size="sm" onClick={parseFromSql}>
                         <Wand2 className="mr-1 h-3.5 w-3.5" /> 从 SQL 解析
@@ -1107,7 +1282,6 @@ export function DatasourcesPage() {
                       </table>
                     </div>
                   )}
-                  <p className="text-xs text-muted-foreground">敏感字段默认不落台账或只落哈希</p>
                 </div>
 
                 {/* record_key 勾选生成器 */}
@@ -1177,46 +1351,39 @@ export function DatasourcesPage() {
               <TabsContent value="health" className="space-y-4 pt-3">
                 <div className="grid grid-cols-2 gap-4">
                   <div className="space-y-1.5">
-                    <Label>行数同比波动 %</Label>
+                    <FieldLabel hint="超过阈值判质量降级（health_rules_json.row_count_delta_pct）">
+                      行数同比波动 %
+                    </FieldLabel>
                     <Input
                       value={health.row_count_delta_pct}
                       onChange={(e) => setHealth({ ...health, row_count_delta_pct: e.target.value })}
                     />
-                    <p className="text-xs text-muted-foreground">低于阈值判质量降级（health_rules_json.row_count_delta_pct）</p>
                   </div>
                   <div className="space-y-1.5">
-                    <Label>关键字段空值率</Label>
+                    <FieldLabel hint="行数差小于该值时，即使超过百分比阈值也不判降级（row_count_delta_abs，0=只看百分比）。小数据量窗口（如每轮个位数行）建议配 10~20，否则 4 行变 9 行就会误报">
+                      波动绝对行数下限
+                    </FieldLabel>
                     <Input
-                      value={health.null_rate_threshold}
-                      onChange={(e) => setHealth({ ...health, null_rate_threshold: e.target.value })}
+                      value={health.row_count_delta_abs}
+                      onChange={(e) => setHealth({ ...health, row_count_delta_abs: e.target.value })}
                     />
-                    <p className="text-xs text-muted-foreground">如 0.05 = 5%（null_rate_threshold）</p>
                   </div>
                   <div className="space-y-1.5">
-                    <Label>allow_empty 时段</Label>
+                    <FieldLabel hint="该时段内 0 行窗口判健康（跨零点写法如 22:00-06:00，按服务端当前时间判断）">
+                      allow_empty 时段
+                    </FieldLabel>
                     <Input
                       className="font-mono text-xs"
                       value={health.allow_empty}
                       placeholder="00:00-06:00，留空=不启用"
                       onChange={(e) => setHealth({ ...health, allow_empty: e.target.value })}
                     />
-                    <p className="text-xs text-muted-foreground">命中时段内空窗口判健康</p>
-                  </div>
-                  <div className="space-y-1.5">
-                    <Label>删除检测 deletion_detect</Label>
-                    <select
-                      className="flex h-9 w-full rounded-md border border-input bg-card px-3 text-sm"
-                      value={health.deletion_detect}
-                      onChange={(e) => setHealth({ ...health, deletion_detect: e.target.value })}
-                    >
-                      <option value="none">无（none）</option>
-                      <option value="soft_delete_field">软删字段（soft_delete_field）</option>
-                      <option value="window_absent">窗口缺失（window_absent）</option>
-                    </select>
                   </div>
                 </div>
                 <div className="space-y-1.5">
-                  <Label>金额声明 amount_fields_json（{'{field}: {unit, role}'}）</Label>
+                  <FieldLabel hint="primary 必须指向抵扣金额列；unit=point/non_monetary 不能作 primary（V33）">
+                    金额声明 amount_fields_json（{'{field}: {unit, role}'}）
+                  </FieldLabel>
                   {amountRows.length === 0 && (
                     <Button variant="outline" size="sm" onClick={() => setAmountRows([{ field: '', unit: 'yuan', role: 'primary' }])}>
                       <Plus className="mr-1 h-3.5 w-3.5" /> 添加金额字段
@@ -1270,9 +1437,6 @@ export function DatasourcesPage() {
                       </Button>
                     </div>
                   )}
-                  <p className="text-xs text-muted-foreground">
-                    primary 必须指向抵扣金额列；unit=point/non_monetary 不能作 primary（V33）
-                  </p>
                 </div>
               </TabsContent>
             </Tabs>

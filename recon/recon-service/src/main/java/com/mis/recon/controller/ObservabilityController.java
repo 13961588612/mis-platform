@@ -10,6 +10,7 @@ import com.mis.recon.dao.DashboardDao.DatasourceHealthRow;
 import com.mis.recon.dao.DashboardDao.ReconTrendRow;
 import com.mis.recon.dao.RunAuditDao;
 import com.mis.recon.dao.RunAuditDao.AlertLogRow;
+import com.mis.recon.dao.RunAuditDao.PullRunDetailRow;
 import com.mis.recon.dao.RunAuditDao.PullRunRow;
 import com.mis.recon.dao.RunAuditDao.ReconRunRow;
 import com.mis.recon.dao.RunAuditDao.ReportRunRow;
@@ -121,6 +122,19 @@ public class ObservabilityController {
         PageRequest pr = PageSupport.normalize(page, size);
         return ApiResponse.ok(runAuditDao.pullRuns(dsCode, status, healthStatus,
                 parseOrNull(dateFrom), parseOrNull(dateTo), pr.getPageNumber() + 1, pr.getPageSize()));
+    }
+
+    /**
+     * 拉取运行详情（监控页「健康详情」）：运行字段 + health_detail_json（判定依据）
+     * + readiness（就绪门）+ clock_skew_ms，不存在返回 1002。
+     */
+    @GetMapping("/pull-runs/{id}/detail")
+    public ApiResponse<PullRunDetailRow> pullRunDetail(@PathVariable long id) {
+        PullRunDetailRow run = runAuditDao.pullRunById(id);
+        if (run == null) {
+            throw new BizException(ErrorCode.RESOURCE_NOT_FOUND, "拉取运行记录不存在: " + id);
+        }
+        return ApiResponse.ok(run);
     }
 
     /**

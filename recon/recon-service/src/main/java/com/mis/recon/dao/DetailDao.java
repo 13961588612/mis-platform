@@ -11,7 +11,7 @@ import java.util.List;
  * 差异 DAO（T05-spec §5，JdbcTemplate 热路径写入侧）。
  * <ul>
  *   <li>差异身份 upsert：ON CONFLICT (scenario_code, check_name, pair_segment, match_key_hash) DO UPDATE（uk_detail_identity）</li>
- *   <li>锚表先删后插：recon_detail_source_ref（detail_id, side, ds_code, record_key）</li>
+ *   <li>锚表按 side 覆盖：recon_detail_source_ref（detail_id, side, ds_code, record_key），保留对侧证据</li>
  *   <li>状态流转独立 UPDATE：markResolved / reopen / resetPending（DO UPDATE 不覆盖 pending 字段，避免流转误写）</li>
  * </ul>
  */
@@ -149,15 +149,21 @@ public class DetailDao {
                         ?, ?, now(), 'unhandled', now(), now())
                 ON CONFLICT (scenario_code, check_name, pair_segment, match_key_hash)
                 DO UPDATE SET
-                  diff_type = EXCLUDED.diff_type,
+                  -- 单边方向不翻转：同一匹配键先左后右两次 unmatched 时保留首次方向/描述，避免「仅左端有」被覆盖成「仅右端有」
+                  diff_type = CASE WHEN recon_detail.diff_type LIKE 'unmatched%' AND EXCLUDED.diff_type LIKE 'unmatched%'
+                                   THEN recon_detail.diff_type ELSE EXCLUDED.diff_type END,
                   status = EXCLUDED.status,
                   match_key_display = EXCLUDED.match_key_display,
-                  diff_desc = EXCLUDED.diff_desc,
-                  diff_amount_cent = EXCLUDED.diff_amount_cent,
-                  diff_point = EXCLUDED.diff_point,
+                  diff_desc = CASE WHEN recon_detail.diff_type LIKE 'unmatched%' AND EXCLUDED.diff_type LIKE 'unmatched%'
+                                   THEN recon_detail.diff_desc ELSE EXCLUDED.diff_desc END,
+                  diff_amount_cent = CASE WHEN recon_detail.diff_type LIKE 'unmatched%' AND EXCLUDED.diff_type LIKE 'unmatched%'
+                                          THEN recon_detail.diff_amount_cent ELSE EXCLUDED.diff_amount_cent END,
+                  diff_point = CASE WHEN recon_detail.diff_type LIKE 'unmatched%' AND EXCLUDED.diff_type LIKE 'unmatched%'
+                                    THEN recon_detail.diff_point ELSE EXCLUDED.diff_point END,
                   diff_diagnosis_json = EXCLUDED.diff_diagnosis_json,
-                  left_data_json = EXCLUDED.left_data_json,
-                  right_data_json = EXCLUDED.right_data_json,
+                  -- 两侧数据面板各自保留：本次只更新本侧，对侧沿用已有值（不被 null 清空）
+                  left_data_json = COALESCE(EXCLUDED.left_data_json, recon_detail.left_data_json),
+                  right_data_json = COALESCE(EXCLUDED.right_data_json, recon_detail.right_data_json),
                   updated_at = now()
                 RETURNING id
                 """, Long.class,
@@ -168,15 +174,23 @@ public class DetailDao {
         return id == null ? 0 : id;
     }
 
-    /** 锚表先删后插（每差异重写锚行） */
+    /**
+     * 锚表按 side 覆盖：只重写本次事件所在侧的锚点，保留对侧已有锚点。
+     * <p>同一匹配键先左后右两次 unmatched 时，两侧锚点都要留着——池还原（openPool join 锚表，每锚一行）
+     * 才能把两侧台账行都带回数据集完成配平；整组覆盖会丢掉先到的那一侧，导致差异永远配不上。</p>
+     */
     public void upsertAnchors(long detailId, List<AnchorRow> anchors) {
-        jdbcTemplate.update("DELETE FROM recon_detail_source_ref WHERE detail_id = ?", detailId);
         if (anchors.isEmpty()) {
             return;
+        }
+        for (AnchorRow a : anchors) {
+            jdbcTemplate.update("DELETE FROM recon_detail_source_ref WHERE detail_id = ? AND side = ?",
+                    detailId, a.side);
         }
         jdbcTemplate.batchUpdate("""
                 INSERT INTO recon_detail_source_ref (detail_id, side, ds_code, record_key, created_at)
                 VALUES (?, ?, ?, ?, now())
+                ON CONFLICT (detail_id, side, ds_code, record_key) DO NOTHING
                 """, anchors, 200, (ps, a) -> {
                     ps.setLong(1, detailId);
                     ps.setString(2, a.side);
@@ -187,10 +201,20 @@ public class DetailDao {
 
     /** 配平出池：status=resolved（diff_type 保留末态，handle_status 不动） */
     public void markResolved(long detailId) {
+        markResolved(detailId, null);
+    }
+
+    /**
+     * 配平出池：status=resolved（diff_type 保留末态，handle_status 不动）。
+     *
+     * @param reason 关闭原因；null=正常配平；anchor_excluded=锚点行被数据源行过滤排除；anchor_missing=锚点行已不在台账
+     */
+    public void markResolved(long detailId, String reason) {
         jdbcTemplate.update("""
-                UPDATE recon_detail SET status = 'resolved', resolved_at = now(), updated_at = now()
+                UPDATE recon_detail SET status = 'resolved', resolved_at = now(),
+                        resolved_reason = ?, updated_at = now()
                  WHERE id = ?
-                """, detailId);
+                """, reason, detailId);
     }
 
     /** 重新打开：resolved → confirmed + reopen_seq+1 + 清 reported_at（§18.2） */
@@ -198,7 +222,7 @@ public class DetailDao {
         jdbcTemplate.update("""
                 UPDATE recon_detail
                    SET status = 'confirmed', reopen_seq = reopen_seq + 1,
-                       reported_at = NULL, resolved_at = NULL, updated_at = now()
+                       reported_at = NULL, resolved_at = NULL, pending_rounds = 0, updated_at = now()
                  WHERE id = ?
                 """, detailId);
     }
@@ -208,7 +232,7 @@ public class DetailDao {
         jdbcTemplate.update("""
                 UPDATE recon_detail
                    SET pending_peer_ds_code = NULL, pending_peer_pull_run_id = NULL,
-                       pending_at = NULL, updated_at = now()
+                       pending_at = NULL, pending_rounds = 0, updated_at = now()
                  WHERE id = ?
                 """, detailId);
     }
@@ -222,7 +246,7 @@ public class DetailDao {
     public List<PendingRow> scanPending() {
         return jdbcTemplate.query("""
                 SELECT id, scenario_code, check_name, pending_peer_ds_code,
-                       pending_peer_pull_run_id, pending_at
+                       pending_peer_pull_run_id, pending_at, pending_rounds
                   FROM recon_detail
                  WHERE status = 'pending' AND pending_peer_ds_code IS NOT NULL
                  ORDER BY id
@@ -232,7 +256,8 @@ public class DetailDao {
                         rs.getString("check_name"),
                         rs.getString("pending_peer_ds_code"),
                         rs.getLong("pending_peer_pull_run_id"),
-                        toLdt(rs.getTimestamp("pending_at"))));
+                        toLdt(rs.getTimestamp("pending_at")),
+                        rs.getInt("pending_rounds")));
     }
 
     /** 乐观升级 pending→confirmed（T06-spec §3.3）：诊断补 upgrade_condition；返回影响行数。 */
@@ -246,6 +271,17 @@ public class DetailDao {
                        updated_at = now()
                  WHERE id = ? AND status = 'pending'
                 """, upgradeCondition, id);
+    }
+
+    /**
+     * 对账再次观测到未配平（仍 pending）：轮次 +1。
+     * <p>两轮确认口径：peer_advanced 只在 pending_rounds &gt;= 1 时才允许升级，
+     * 即"对端拉取已推进 <b>且</b> 本差异至少又经历了一轮对账仍配不上"。</p>
+     */
+    public int bumpPendingRounds(long detailId) {
+        return jdbcTemplate.update(
+                "UPDATE recon_detail SET pending_rounds = pending_rounds + 1 WHERE id = ? AND status = 'pending'",
+                detailId);
     }
 
     // ---- 差异处理详情页（V4）查询 ----
@@ -360,7 +396,7 @@ public class DetailDao {
     public IdentityState findIdentity(String scenarioCode, String checkName, String pairSegment, String matchKeyHash) {
         var list = jdbcTemplate.query("""
                 SELECT id, diff_type, status, pending_peer_pull_run_id, pending_peer_ds_code,
-                       pending_at, reopen_seq
+                       pending_at, reopen_seq, pending_rounds
                   FROM recon_detail
                  WHERE scenario_code = ? AND check_name = ? AND pair_segment = ? AND match_key_hash = ?
                 """, (rs, i) -> {
@@ -368,7 +404,8 @@ public class DetailDao {
                     return new IdentityState(
                             rs.getLong("id"), rs.getString("diff_type"), rs.getString("status"),
                             rs.getLong("pending_peer_pull_run_id"), rs.getString("pending_peer_ds_code"),
-                            t == null ? null : t.toLocalDateTime(), rs.getInt("reopen_seq"));
+                            t == null ? null : t.toLocalDateTime(), rs.getInt("reopen_seq"),
+                            rs.getInt("pending_rounds"));
                 }, scenarioCode, checkName, pairSegment, matchKeyHash);
         return list.isEmpty() ? null : list.get(0);
     }
@@ -381,15 +418,18 @@ public class DetailDao {
         public final String pendingPeerDsCode;
         public final Long pendingPeerPullRunId;
         public final java.time.LocalDateTime pendingAt;
+        /** 进入 pending 后被对账再次观测到的轮次（>=1 才允许 peer_advanced 升级） */
+        public final int pendingRounds;
 
         public PendingRow(long id, String scenarioCode, String checkName, String pendingPeerDsCode,
-                          Long pendingPeerPullRunId, java.time.LocalDateTime pendingAt) {
+                          Long pendingPeerPullRunId, java.time.LocalDateTime pendingAt, int pendingRounds) {
             this.id = id;
             this.scenarioCode = scenarioCode;
             this.checkName = checkName;
             this.pendingPeerDsCode = pendingPeerDsCode;
             this.pendingPeerPullRunId = pendingPeerPullRunId;
             this.pendingAt = pendingAt;
+            this.pendingRounds = pendingRounds;
         }
     }
 
@@ -402,9 +442,12 @@ public class DetailDao {
         public final String pendingPeerDsCode;
         public final java.time.LocalDateTime pendingAt;
         public final Integer reopenSeq;
+        /** 进入 pending 后被对账再次观测到的轮次（>=1 才允许 peer_advanced 升级） */
+        public final int pendingRounds;
 
         public IdentityState(Long id, String diffType, String status, Long pendingPeerPullRunId,
-                             String pendingPeerDsCode, java.time.LocalDateTime pendingAt, Integer reopenSeq) {
+                             String pendingPeerDsCode, java.time.LocalDateTime pendingAt, Integer reopenSeq,
+                             int pendingRounds) {
             this.id = id;
             this.diffType = diffType;
             this.status = status;
@@ -412,6 +455,7 @@ public class DetailDao {
             this.pendingPeerDsCode = pendingPeerDsCode;
             this.pendingAt = pendingAt;
             this.reopenSeq = reopenSeq;
+            this.pendingRounds = pendingRounds;
         }
     }
 

@@ -54,6 +54,20 @@ public class RunAuditDao {
                              LocalDateTime startedAt, LocalDateTime finishedAt) {
     }
 
+    /**
+     * 拉取运行详情：列表字段 + 健康判定依据 / 就绪门 / 时钟偏差。
+     * <p>healthDetailJson 内含 row_count、last_row_count、delta_pct、threshold、error_rows；
+     * readinessLog 内含各 gate 检查项结果；clockSkewMs 当前写侧恒 null（T04 可选）。</p>
+     */
+    public record PullRunDetailRow(long id, String dsCode, String windowStart, String windowEnd,
+                                   String status, String healthStatus, int rowCount,
+                                   int insertCount, int updateCount, String errMsg,
+                                   LocalDateTime startedAt, LocalDateTime finishedAt,
+                                   String healthDetailJson, Integer readinessPassed,
+                                   Integer readinessDegraded, String readinessLog,
+                                   Integer clockSkewMs) {
+    }
+
     public PageResult<ReportRunRow> reportRuns(String scenarioCode, String reportType, String sendStatus,
                                                LocalDateTime dateFrom, LocalDateTime dateTo,
                                                int page, int size) {
@@ -188,6 +202,31 @@ public class RunAuditDao {
                 time(rs, "started_at"), time(rs, "finished_at"));
     }
 
+    /** 拉取运行单条（监控页「健康详情」用），不存在返回 null。 */
+    public PullRunDetailRow pullRunById(long id) {
+        List<PullRunDetailRow> rows = jdbcTemplate.query(
+                pullRunDetailSelect() + " WHERE id = ?", pullRunDetailMap(), id);
+        return rows.isEmpty() ? null : rows.get(0);
+    }
+
+    private static String pullRunDetailSelect() {
+        return "SELECT id, ds_code, window_start::text, window_end::text, status, health_status, "
+                + "row_count, insert_count, update_count, err_msg, started_at, finished_at, "
+                + "health_detail_json::text, readiness_passed, readiness_degraded, "
+                + "readiness_log::text, clock_skew_ms FROM recon_pull_run";
+    }
+
+    private RowMapper<PullRunDetailRow> pullRunDetailMap() {
+        return (rs, i) -> new PullRunDetailRow(rs.getLong("id"), rs.getString("ds_code"),
+                String.valueOf(rs.getObject("window_start")), String.valueOf(rs.getObject("window_end")),
+                rs.getString("status"), rs.getString("health_status"), rs.getInt("row_count"),
+                rs.getInt("insert_count"), rs.getInt("update_count"), rs.getString("err_msg"),
+                time(rs, "started_at"), time(rs, "finished_at"),
+                rs.getString("health_detail_json"), intOrNull(rs, "readiness_passed"),
+                intOrNull(rs, "readiness_degraded"), rs.getString("readiness_log"),
+                intOrNull(rs, "clock_skew_ms"));
+    }
+
     /** 追加文本等值条件，返回更新后的 first 标志。 */
     private static boolean textCond(StringBuilder sql, List<Object> args, boolean first,
                                     String col, String value) {
@@ -230,5 +269,11 @@ public class RunAuditDao {
     private static LocalDateTime time(ResultSet rs, String col) throws SQLException {
         Timestamp t = rs.getTimestamp(col);
         return t == null ? null : t.toLocalDateTime();
+    }
+
+    /** 可空数值列（bigint/int/smallint 均可）。 */
+    private static Integer intOrNull(ResultSet rs, String col) throws SQLException {
+        Object v = rs.getObject(col);
+        return v == null ? null : ((Number) v).intValue();
     }
 }

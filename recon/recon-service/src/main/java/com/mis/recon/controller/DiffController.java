@@ -109,7 +109,13 @@ public class DiffController {
                 ps.add(cb.equal(root.get("diffType"), diffType));
             }
             if (handleStatus != null && !handleStatus.isBlank()) {
-                ps.add(cb.equal(root.get("handleStatus"), handleStatus));
+                if ("handled".equals(handleStatus)) {
+                    // 「已处理」为聚合口径：人工处理过的都算（handled / ignored / false_positive），
+                    // 否则标记为忽略/误报的记录在"已处理"筛选下查不到
+                    ps.add(cb.notEqual(root.get("handleStatus"), "unhandled"));
+                } else {
+                    ps.add(cb.equal(root.get("handleStatus"), handleStatus));
+                }
             }
             if (matchKey != null && !matchKey.isBlank()) {
                 // 匹配键同时模糊匹配 display 与 hash（hash 搜索可直接粘贴详情页的完整/截断值）

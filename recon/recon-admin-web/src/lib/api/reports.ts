@@ -6,6 +6,7 @@ import type {
   DiffAgingRow,
   PageParams,
   PageResult,
+  PullRunDetailRow,
   PullRunRow,
   ReconReporterConfig,
   ReconRunDetailRow,
@@ -45,6 +46,9 @@ export const runsApi = {
 
   pullRuns: (params: { dsCode?: string; status?: string; healthStatus?: string; dateFrom?: string; dateTo?: string } & PageParams) =>
     client.get<PageResult<PullRunRow>>('/pull-runs', { params }),
+
+  /** 拉取运行详情：健康判定依据 + 就绪门 + 时钟偏差 */
+  pullRunDetail: (id: number) => client.get<PullRunDetailRow>(`/pull-runs/${id}/detail`),
 
   /** 手动触发报告（同步） */
   report: (scenarioCode: string) => client.post<ReportTriggerResp>(`/ops/report/${scenarioCode}`),

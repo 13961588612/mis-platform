@@ -9,6 +9,7 @@ import { P } from '@/lib/permissions';
 import type { ReconConnection } from '@/types/api';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { FieldLabel } from '@/components/ui/field-label';
 import { Label } from '@/components/ui/label';
 import { Badge } from '@/components/ui/badge';
 import {
@@ -302,14 +303,13 @@ export function ConnectionsPage() {
               </TabsList>
               <TabsContent value="basic" className="grid grid-cols-2 gap-4">
                 <div className="space-y-1.5">
-                  <Label>连接编码 *</Label>
+                  <FieldLabel hint="小写字母开头，仅含小写字母/数字/下划线，≤64 字符（snake_case）">连接编码 *</FieldLabel>
                   <Input
                     value={form.conn_code}
                     disabled={!!editing}
                     placeholder="如 mysql_huadi2"
                     onChange={(e) => setForm({ ...form, conn_code: e.target.value })}
                   />
-                  <p className="text-xs text-muted-foreground">小写字母开头，仅含小写字母/数字/下划线，≤64 字符（snake_case）</p>
                 </div>
                 <div className="space-y-1.5">
                   <Label>名称 *</Label>

@@ -8,6 +8,8 @@ import { errMsg } from '@/lib/api/client';
 import { centsToYuan, prettyJson } from '@/lib/utils';
 import type { DiffHandleReq } from '@/types/api';
 import { Button } from '@/components/ui/button';
+import { PermissionGate } from '@/components/auth/permission-gate';
+import { P } from '@/lib/permissions';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { Badge } from '@/components/ui/badge';
@@ -47,7 +49,10 @@ export function DiffDetailPage() {
     onSuccess: () => {
       toast.success('差异已处理');
       setHandleModal(null);
+      // 列表页/汇总页被 KeepAlive 保活，必须显式失效缓存，否则切回去仍是旧状态
       qc.invalidateQueries({ queryKey: ['diff-detail', numericId] });
+      qc.invalidateQueries({ queryKey: ['diffs'] });
+      qc.invalidateQueries({ queryKey: ['diff-stats'] });
     },
     onError: (e) => toast.error(errMsg(e)),
   });
@@ -59,6 +64,8 @@ export function DiffDetailPage() {
       toast.success('已回退为未处理');
       setRevertOpen(false);
       qc.invalidateQueries({ queryKey: ['diff-detail', numericId] });
+      qc.invalidateQueries({ queryKey: ['diffs'] });
+      qc.invalidateQueries({ queryKey: ['diff-stats'] });
     },
     onError: (e) => toast.error(errMsg(e)),
   });
@@ -104,6 +111,13 @@ export function DiffDetailPage() {
     setHandleModal(s);
   }
 
+  /** 无 recon:diff:confirm 权限时的提示（人工判定与回退都受该权限控制） */
+  const noPermHint = (
+    <div className="text-xs text-muted-foreground">
+      无 <span className="font-mono">recon:diff:confirm</span> 权限，仅可查看。
+    </div>
+  );
+
   return (
     <div className="space-y-4">
       {/* 面包屑 + 返回 */}
@@ -128,9 +142,11 @@ export function DiffDetailPage() {
           <span>
             该差异已被 <b>{data?.handle_history?.[data.handle_history.length - 1]?.operator || '运维'}</b> 标记为{' '}
             <b>{handleBadge.label}</b>，可{' '}
-            <button className="text-blue-600 hover:underline" onClick={() => setRevertOpen(true)}>
-              回退为未处理
-            </button>
+            <PermissionGate permission={P.DIFF.CONFIRM}>
+              <button className="text-blue-600 hover:underline" onClick={() => setRevertOpen(true)}>
+                回退为未处理
+              </button>
+            </PermissionGate>
           </span>
         </div>
       )}
@@ -286,22 +302,26 @@ export function DiffDetailPage() {
                   <div className="text-xs text-muted-foreground">
                     当前已处理为 <b>{handleBadge.label}</b>，如需修改请先回退。
                   </div>
-                  <Button variant="secondary" className="w-full" onClick={() => setRevertOpen(true)}>
-                    <Undo2 className="w-4 h-4 mr-1" />回退为未处理
-                  </Button>
+                  <PermissionGate permission={P.DIFF.CONFIRM} fallback={noPermHint}>
+                    <Button variant="secondary" className="w-full" onClick={() => setRevertOpen(true)}>
+                      <Undo2 className="w-4 h-4 mr-1" />回退为未处理
+                    </Button>
+                  </PermissionGate>
                 </>
               ) : (
-                <>
-                  <Button variant="default" className="w-full" onClick={() => openHandleModal('handled')}>
-                    标记已处理
-                  </Button>
-                  <Button variant="secondary" className="w-full" onClick={() => openHandleModal('ignored')}>
-                    标记已忽略
-                  </Button>
-                  <Button variant="secondary" className="w-full" onClick={() => openHandleModal('false_positive')}>
-                    标记误判
-                  </Button>
-                </>
+                <PermissionGate permission={P.DIFF.CONFIRM} fallback={noPermHint}>
+                  <div className="space-y-2">
+                    <Button variant="default" className="w-full" onClick={() => openHandleModal('handled')}>
+                      标记已处理
+                    </Button>
+                    <Button variant="secondary" className="w-full" onClick={() => openHandleModal('ignored')}>
+                      标记已忽略
+                    </Button>
+                    <Button variant="secondary" className="w-full" onClick={() => openHandleModal('false_positive')}>
+                      标记误判
+                    </Button>
+                  </div>
+                </PermissionGate>
               )}
               <div className="border-t my-3" />
               <Button

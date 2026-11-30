@@ -25,6 +25,7 @@ import com.mis.recon.service.engine.CustomLoader;
 import com.mis.recon.service.engine.MatchEngine;
 import com.mis.recon.service.engine.MatchedIndexService;
 import com.mis.recon.service.engine.PoolService;
+import com.mis.recon.service.engine.RowFilter;
 import com.mis.recon.service.engine.VerdictService;
 import com.mis.recon.util.WindowExprResolver;
 import org.slf4j.Logger;
@@ -183,7 +184,7 @@ public class ReconRunner {
                 if (start == null || end == null || !end.isAfter(start)) {
                     throw new BizException(ErrorCode.WINDOW_RANGE_INVALID);
                 }
-                List<LedgerRow> rows = toRows(ledgerDao.queryByTime(c.dsCode, start, end), "incr");
+                List<LedgerRow> rows = applyRowFilter(c, toRows(ledgerDao.queryByTime(c.dsCode, start, end), "incr"));
                 merge(dataset, rows);
                 log.info("recon check consume: scenario={} check={} ds={} mode=time_window range={}~{} rows={}",
                         scenario.scenarioCode, check.checkName, c.dsCode, start, end, rows.size());
@@ -192,7 +193,7 @@ public class ReconRunner {
             } else {
                 long cur = cursorDao.get(scenario.scenarioCode, check.checkName, c.dsCode);
                 long hi = watermarks.getOrDefault(c.dsCode, 0L);
-                List<LedgerRow> rows = toRows(ledgerDao.queryBySeq(c.dsCode, cur, hi), "incr");
+                List<LedgerRow> rows = applyRowFilter(c, toRows(ledgerDao.queryBySeq(c.dsCode, cur, hi), "incr"));
                 merge(dataset, rows);
                 // 有内置匹配键才预收集增量行 hash（索引回查用）；custom/custom_check 无匹配键 → 跳过
                 if (check.match != null) {
@@ -213,7 +214,8 @@ public class ReconRunner {
         if (check.match != null && !check.match.keyFields.isEmpty()) {
             merge(dataset, matchedIndexService.restoreFromIndex(scenario.scenarioCode, check.checkName, "-", incrHashes));
         }
-        merge(dataset, poolService.openAndRestore(scenario.scenarioCode, check.checkName, scenario.poolMaxAgeDays));
+        merge(dataset, poolService.openAndRestore(scenario.scenarioCode, check.checkName,
+                scenario.poolMaxAgeDays, filterByDs(check)));
 
         VerdictService.Stats stats;
         if ("sum_check".equals(check.strategy)) {
@@ -243,6 +245,35 @@ public class ReconRunner {
                 scenario.scenarioCode, check.checkName, stats.matched, stats.diff, stats.resolved,
                 System.currentTimeMillis() - t0);
         return stats;
+    }
+
+    /** ds_code → 行过滤条件（数据源 fetch_config_json.row_filter） */
+    private Map<String, List<RowFilter>> filterByDs(ConfigSnapshot.CheckSpec check) {
+        Map<String, List<RowFilter>> map = new HashMap<>();
+        for (ConfigSnapshot.DsConsume c : check.consumes) {
+            if (c.rowFilter != null && !c.rowFilter.isEmpty()) {
+                map.put(c.dsCode, c.rowFilter);
+            }
+        }
+        return map;
+    }
+
+    /** 行过滤：命中数据源 row_filter 的行不进入对账数据集（台账保留，审计不受影响） */
+    private List<LedgerRow> applyRowFilter(ConfigSnapshot.DsConsume c, List<LedgerRow> rows) {
+        if (c.rowFilter == null || c.rowFilter.isEmpty() || rows.isEmpty()) {
+            return rows;
+        }
+        List<LedgerRow> kept = new ArrayList<>(rows.size());
+        for (LedgerRow row : rows) {
+            if (!RowFilter.hit(c.rowFilter, row.getRecordData())) {
+                kept.add(row);
+            }
+        }
+        if (kept.size() != rows.size()) {
+            log.info("recon check row_filter: ds={} filtered={} kept={}",
+                    c.dsCode, rows.size() - kept.size(), kept.size());
+        }
+        return kept;
     }
 
     /**
