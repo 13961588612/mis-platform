@@ -69,7 +69,8 @@ public class AuthController {
             HttpServletRequest httpRequest) {
         AuthService.LoginResult result = authService.login(request, clientInfo(httpRequest));
         return ResponseEntity.ok()
-                .header(HttpHeaders.SET_COOKIE, refreshCookie(result.appCode(), result.refreshToken()).toString())
+                .header(HttpHeaders.SET_COOKIE,
+                        refreshCookie(result.appCode(), result.refreshToken(), httpRequest).toString())
                 .body(Result.ok(result.response()));
     }
 
@@ -80,7 +81,8 @@ public class AuthController {
         String refreshToken = resolveRefreshToken(request, httpRequest);
         AuthService.RefreshResult result = authService.refresh(refreshToken);
         return ResponseEntity.ok()
-                .header(HttpHeaders.SET_COOKIE, refreshCookie(result.appCode(), result.refreshToken()).toString())
+                .header(HttpHeaders.SET_COOKIE,
+                        refreshCookie(result.appCode(), result.refreshToken(), httpRequest).toString())
                 .body(Result.ok(result.response()));
     }
 
@@ -95,7 +97,7 @@ public class AuthController {
             for (Cookie cookie : httpRequest.getCookies()) {
                 if (cookie.getName().startsWith(prefix)) {
                     return ResponseEntity.ok()
-                            .header(HttpHeaders.SET_COOKIE, clearCookie(cookie.getName()).toString())
+                            .header(HttpHeaders.SET_COOKIE, clearCookie(cookie.getName(), httpRequest).toString())
                             .body(Result.ok());
                 }
             }
@@ -126,7 +128,7 @@ public class AuthController {
         return null;
     }
 
-    private ResponseCookie refreshCookie(String appCode, String refreshToken) {
+    private ResponseCookie refreshCookie(String appCode, String refreshToken, HttpServletRequest httpRequest) {
         AuthProperties.Cookie cookieProps = authProperties.getCookie();
         long refreshTtlSeconds = jwtProperties.getRefreshTokenTtlSeconds();
         if (refreshTtlSeconds <= 0) {
@@ -135,7 +137,7 @@ public class AuthController {
         ResponseCookie.ResponseCookieBuilder builder = ResponseCookie.from(
                         refreshTokenService.cookieName(appCode), refreshToken)
                 .httpOnly(true)
-                .path(cookieProps.getPath())
+                .path(resolveCookiePath(httpRequest))
                 .maxAge(Duration.ofSeconds(refreshTtlSeconds));
         applySameSite(builder, cookieProps.getSameSite());
         if (cookieProps.isSecure()) {
@@ -144,17 +146,50 @@ public class AuthController {
         return builder.build();
     }
 
-    private ResponseCookie clearCookie(String name) {
+    private ResponseCookie clearCookie(String name, HttpServletRequest httpRequest) {
         AuthProperties.Cookie cookieProps = authProperties.getCookie();
         ResponseCookie.ResponseCookieBuilder builder = ResponseCookie.from(name, "")
                 .httpOnly(true)
-                .path(cookieProps.getPath())
+                .path(resolveCookiePath(httpRequest))
                 .maxAge(0);
         applySameSite(builder, cookieProps.getSameSite());
         if (cookieProps.isSecure()) {
             builder.secure(true);
         }
         return builder.build();
+    }
+
+    /**
+     * Cookie Path：优先边缘 {@code X-Forwarded-Prefix}（外网 {@code /ai-askdata-client}），
+     * 否则用配置 {@code mis.auth.cookie.path}（内网 {@code /mis}）。
+     */
+    String resolveCookiePath(HttpServletRequest httpRequest) {
+        String forwarded = httpRequest.getHeader("X-Forwarded-Prefix");
+        String normalized = normalizePublicPrefix(forwarded);
+        if (normalized != null) {
+            return normalized;
+        }
+        String configured = authProperties.getCookie().getPath();
+        return (configured == null || configured.isBlank()) ? "/" : configured.trim();
+    }
+
+    /** 仅允许已约定的公共前缀，防止任意 Path 注入。 */
+    static String normalizePublicPrefix(String raw) {
+        if (raw == null || raw.isBlank()) {
+            return null;
+        }
+        String value = raw.trim();
+        int comma = value.indexOf(',');
+        if (comma > 0) {
+            value = value.substring(0, comma).trim();
+        }
+        if (value.endsWith("/") && value.length() > 1) {
+            value = value.substring(0, value.length() - 1);
+        }
+        return switch (value) {
+            case "/mis", "/ai-askdata-client" -> value;
+            default -> null;
+        };
     }
 
     private static void applySameSite(ResponseCookie.ResponseCookieBuilder builder, String sameSite) {

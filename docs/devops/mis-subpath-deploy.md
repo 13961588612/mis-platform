@@ -1,7 +1,7 @@
 # MIS 整站子路径 `/mis`（阶段规划）
 
-> 状态：阶段1（内网）实施中；阶段2（公司域外网）待做  
-> 相关部署：[mis-admin-web-deploy.md](mis-admin-web-deploy.md)；Nginx：`deploy/nginx/mis-admin-web.conf`
+> 状态：阶段1（内网 `/mis`）已通；阶段2（外网 `/ai-askdata-client`）配置与鉴权已就绪，待边缘落地  
+> 相关部署：[mis-admin-web-deploy.md](mis-admin-web-deploy.md)；S2：`deploy/nginx/mis-admin-web.conf`；边缘：`deploy/nginx/mis-edge-ai-askdata-client.conf`
 
 ## 1. 约束与目标
 
@@ -70,12 +70,31 @@
 
 详细发版命令见 [mis-admin-web-deploy.md](mis-admin-web-deploy.md)。
 
-## 5. 阶段2（外网，待做）
+## 5. 阶段2（外网）
 
-- 边缘 **仅** `location /ai-askdata-client/` → `proxy_pass http://10.254.26.34/mis/`（保留路径翻译）  
-- 传 `X-Forwarded-Proto: https`；建议 `X-Forwarded-Prefix: /ai-askdata-client`（Cookie Path 对齐）  
-- 壳 `getAppBase()` 已预留识别 `/ai-askdata-client`；生产静态优先相对 `base` 或按 pathname 拼 API，避免资源写死 `/mis/assets` 导致外网 404  
-- **禁止** 边缘为 MIS 占用根 `/api`、`/ws`
+### 5.1 做什么
+
+| 层 | 动作 |
+|----|------|
+| 公司边缘 | 并入 `deploy/nginx/mis-edge-ai-askdata-client.conf`：`/ai-askdata-client/` → `http://10.254.26.34/mis/`；**同时**反代 `/mis/`（兼容 Vite/微前端绝对资源） |
+| 边缘头 | `X-Forwarded-Proto: https`；`X-Forwarded-Prefix: /ai-askdata-client` |
+| S2 | 已透传 `X-Forwarded-Prefix` → Gateway → mis-auth（见 `mis-admin-web.conf`） |
+| mis-auth | Cookie Path：有合法 Prefix 用 Prefix，否则 Nacos `mis.auth.cookie.path=/mis` |
+| 壳 | **不必**按外网前缀重打；`getAppBase()` 按 pathname 识别 `/ai-askdata-client` |
+
+### 5.2 运维顺序
+
+1. 发版 **mis-auth**（含 Prefix→Cookie Path）并确认 Nacos `cookie.path: /mis`  
+2. S2 更新并 reload `mis-admin-web.conf`（透传 Prefix）  
+3. 边缘运维并入 `mis-edge-ai-askdata-client.conf`（勿占根 `/api`、`/ws`）  
+4. 验收：`https://ssl.springland.com.cn/ai-askdata-client/`  
+   - 静态 / API / WS 均经此前缀或兼容的 `/mis/**`  
+   - 登录后 Refresh Cookie `Path=/ai-askdata-client`；刷新 token 成功  
+
+### 5.3 约束
+
+- **禁止** 边缘为 MIS 占用站点根 `/api`、`/ws`  
+- 外网与内网是不同 Host，Cookie 互不影响；勿把外网 Cookie Path 配成 `/mis`（浏览器不会带给 `/ai-askdata-client/api`）
 
 ## 6. 常见误区
 

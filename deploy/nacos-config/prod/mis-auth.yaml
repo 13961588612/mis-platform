@@ -13,7 +13,8 @@ mis:
     default-client-id: web
     refresh-cookie-prefix: mis_refresh_
     cookie:
-      path: /
+      # 内网直连 /mis；外网由边缘 X-Forwarded-Prefix=/ai-askdata-client 覆盖 Path
+      path: /mis
       same-site: Strict
       secure: ${AUTH_COOKIE_SECURE:true}
     audit-enabled: true

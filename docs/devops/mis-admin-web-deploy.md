@@ -159,6 +159,8 @@ rsync -avz --delete dist/ root@10.254.26.34:/usr/local/app/recon/
 # 并确认 sys_app.mfe_remote 为 /mis/recon/ 等（或仍写 /recon/ 由壳 resolveRemoteEntry 补前缀）
 
 # Nginx 模板变更后
+# 主配置被误覆盖时先恢复（仓库模板）
+sudo cp deploy/nginx/nginx.conf /etc/nginx/nginx.conf
 sudo cp deploy/nginx/mis-admin-web.conf /etc/nginx/conf.d/mis-admin-web.conf
 sudo nginx -t && sudo systemctl reload nginx
 ```
@@ -170,6 +172,7 @@ sudo nginx -t && sudo systemctl reload nginx
 | 现象 | 排查 |
 |------|------|
 | 页面 200 但接口 502 | `mis-gateway` / `ai-platform-gateway` 是否监听；nginx error.log |
+| `map` directive is not allowed here | 把 `mis-admin-web.conf` 盖到了 `/etc/nginx/nginx.conf`；应恢复主配置并放到 `conf.d/`，见 `deploy/nginx/nginx.conf` |
 | 登录后 Refresh 丢 | `AUTH_COOKIE_PATH=/mis`；HTTPS / Cookie Secure；`X-Forwarded-Proto` |
 | 静态 404（assets） | 是否用 `VITE_BASE_PATH=/mis/` 重建壳；浏览器是否打开 `/mis/` |
 | 微前端白屏 | 子应用是否按 `/mis/recon/` 等重建；旧包仍请求 `/recon/assets` |
@@ -178,9 +181,9 @@ sudo nginx -t && sudo systemctl reload nginx
 | 对话 WS 失败 | `/mis/ws` 是否指到 3100；`GATEWAY_HOST=0.0.0.0` |
 | 嵌入空白 / postMessage 拒 | 构建时 `VITE_PARENT_ORIGINS`；nginx `frame-ancestors` |
 
-### 阶段2（外网，未实施）
+### 阶段2（外网）
 
-公司域入口计划为 `https://ssl.springland.com.cn/ai-askdata-client/`，边缘将此前缀 rewrite 到 S2 `/mis/`；**勿**在边缘占用站点根 `/api`、`/ws`。
+入口：`https://ssl.springland.com.cn/ai-askdata-client/`。边缘片段：`deploy/nginx/mis-edge-ai-askdata-client.conf`（反代到 S2 `/mis/`，并兼容绝对 `/mis/**` 资源）。须带 `X-Forwarded-Prefix`，mis-auth 据此设 Cookie Path。细则见 [mis-subpath-deploy.md §5](mis-subpath-deploy.md)。**勿**在边缘占用站点根 `/api`、`/ws`。
 
 ---
 
