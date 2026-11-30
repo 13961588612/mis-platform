@@ -185,6 +185,8 @@ sudo nginx -t && sudo systemctl reload nginx
 
 入口：`https://ssl.springland.com.cn/ai-askdata-client/`。边缘片段：`deploy/nginx/mis-edge-ai-askdata-client.conf`（反代到 S2 `/mis/`，并兼容绝对 `/mis/**` 资源）。须带 `X-Forwarded-Prefix`，mis-auth 据此设 Cookie Path。细则见 [mis-subpath-deploy.md §5](mis-subpath-deploy.md)。**勿**在边缘占用站点根 `/api`、`/ws`。
 
+OA 跳板（书签必须停在 `/display-helper-client/`）：`http://10.254.8.173:10081/display-helper-client/`。片段：`deploy/nginx/mis-edge-display-helper-client.conf`。须先发版 mis-auth 白名单并重建壳，见 [mis-subpath-deploy.md §5.4](mis-subpath-deploy.md)。
+
 ---
 
 ## 8. 路径一览

@@ -160,7 +160,8 @@ public class AuthController {
     }
 
     /**
-     * Cookie Path：优先边缘 {@code X-Forwarded-Prefix}（外网 {@code /ai-askdata-client}），
+     * Cookie Path：优先边缘 {@code X-Forwarded-Prefix}
+     * （外网 {@code /ai-askdata-client}、OA 跳板 {@code /display-helper-client}），
      * 否则用配置 {@code mis.auth.cookie.path}（内网 {@code /mis}）。
      */
     String resolveCookiePath(HttpServletRequest httpRequest) {
@@ -187,7 +188,7 @@ public class AuthController {
             value = value.substring(0, value.length() - 1);
         }
         return switch (value) {
-            case "/mis", "/ai-askdata-client" -> value;
+            case "/mis", "/ai-askdata-client", "/display-helper-client" -> value;
             default -> null;
         };
     }

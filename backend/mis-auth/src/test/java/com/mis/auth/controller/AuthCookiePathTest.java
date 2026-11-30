@@ -13,6 +13,8 @@ class AuthCookiePathTest {
         assertEquals("/mis", AuthController.normalizePublicPrefix("/mis/"));
         assertEquals("/ai-askdata-client", AuthController.normalizePublicPrefix("/ai-askdata-client"));
         assertEquals("/ai-askdata-client", AuthController.normalizePublicPrefix("/ai-askdata-client/"));
+        assertEquals("/display-helper-client", AuthController.normalizePublicPrefix("/display-helper-client"));
+        assertEquals("/display-helper-client", AuthController.normalizePublicPrefix("/display-helper-client/"));
     }
 
     @Test

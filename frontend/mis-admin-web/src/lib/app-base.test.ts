@@ -27,4 +27,12 @@ describe('app-base', () => {
     expect(getAppBase()).toBe('/ai-askdata-client');
     expect(apiV1Base()).toBe('/ai-askdata-client/api/v1');
   });
+
+  it('识别 /display-helper-client 前缀（OA 8.173:10081）', () => {
+    vi.stubGlobal('window', { location: { pathname: '/display-helper-client/' } });
+    expect(getAppBase()).toBe('/display-helper-client');
+    expect(apiV1Base()).toBe('/display-helper-client/api/v1');
+    expect(joinAppPath('/login')).toBe('/display-helper-client/login');
+    expect(joinGatewayPath('/ws/chat')).toBe('/display-helper-client/ws/chat');
+  });
 });
