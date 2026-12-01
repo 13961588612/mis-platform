@@ -312,6 +312,7 @@ flowchart LR
 | CSRF | SameSite Cookie；API 用 Bearer Token | 1 |
 | 暴力破解 | 验证码 + 失败锁定 | 1 |
 | 越权访问 | RBAC + DataScope | 1 |
+| 公网进入仅内网 APP | Host 白名单 + `mis.access` 路由/API 前缀（不用 XFF） | 见 [intranet-only-apps-plan](intranet-only-apps-plan.md) |
 | 敏感数据泄露 | 脱敏 + 最小权限 | 1 |
 | 依赖漏洞 | Dependabot / Trivy 扫描 | 1 |
 
@@ -320,7 +321,7 @@ flowchart LR
 - [ ] 是否 Phase 1 启用 MFA（TOTP / 短信）
 - [ ] Refresh Token 是否同时允许 body 传递（移动端预留）
 - [ ] JWT 私钥管理方式：Nacos 配置 vs 挂载 K8s Secret
-- [ ] 是否需要 IP 白名单（管理后台内网访问）
+- [x] 管理后台仅内网 APP：用 **Host 白名单**（不用客户端 IP / XFF）；计划 [intranet-only-apps-plan](intranet-only-apps-plan.md)
 - [ ] 操作日志是否记录 response body（默认不记录）
 - [x] 权限存 **Redis**，JWT **不内嵌** permissions（ADR-009）
 - [x] 权限变更：**主动 evict Redis**，BFF 下次请求生效
@@ -329,4 +330,5 @@ flowchart LR
 ## 12. 关联文档
 
 - [权限清单](../api/permissions.md)
+- [仅内网 APP 计划](intranet-only-apps-plan.md)
 - [ADR-002：JWT + Refresh Cookie](../adr/ADR-002-jwt-refresh-cookie.md)
