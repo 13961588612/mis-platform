@@ -158,6 +158,49 @@ function main(): void {
     );
   }
 
+  // ---- tool.call(coordinator__decide) → 仅 CUSTOM，避免吞掉随后 text.delta ----
+  {
+    const decideRunId = 'run-decide-only-custom';
+    const callEvents = converter.agentEventToBaseEvent(
+      {
+        type: 'tool.call',
+        toolName: 'coordinator__decide',
+        args: { user_text: '1+1' },
+      },
+      decideRunId,
+    );
+    const callStep = callEvents[0] as {
+      type?: EventType;
+      name?: string;
+      value?: { phase?: string; toolName?: string; toolCallId?: string };
+    };
+    check(
+      'tool.call(coordinator__decide) → 仅 CUSTOM(tool.step)',
+      callEvents.length === 1 &&
+        callEvents[0]?.type === EventType.CUSTOM &&
+        callStep?.name === 'tool.step' &&
+        callStep?.value?.phase === 'start' &&
+        callStep?.value?.toolName === 'coordinator__decide',
+      JSON.stringify(callEvents.map((e) => e.type)),
+    );
+    const resultEvents = converter.agentEventToBaseEvent(
+      {
+        type: 'tool.result',
+        toolName: 'coordinator__decide',
+        result: {
+          ok: true,
+          output: '{"ok":true,"action":"chitchat","message":"1+1 等于 2。"}',
+        },
+      },
+      decideRunId,
+    );
+    check(
+      'tool.result(coordinator__decide) → 仅 CUSTOM(tool.step)',
+      resultEvents.length === 1 && resultEvents[0]?.type === EventType.CUSTOM,
+      JSON.stringify(resultEvents.map((e) => e.type)),
+    );
+  }
+
   // ---- tool.result → TOOL_CALL_RESULT + CUSTOM(tool.step) ----
   {
     // 独立 runId：FIFO 关联按 run 隔离（同一 run 内 tool.call/tool.result 严格有序）

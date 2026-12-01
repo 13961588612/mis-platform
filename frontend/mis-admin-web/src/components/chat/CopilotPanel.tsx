@@ -57,7 +57,10 @@ import { DispatchTraceHint } from '@/components/chat/DispatchTraceHint';
 import { ToolStepsBar } from '@/components/chat/ToolStepsBar';
 import { ReportCatalogBar } from '@/components/chat/report/report-catalog-bar';
 import { ReportParamCardBubble } from '@/components/chat/report/report-param-card-bubble';
-import { isNonReportCacheBody } from '@/components/chat/report/is-report-cache-body';
+import {
+  pickReportCacheBody,
+  stripReportPreamble,
+} from '@/components/chat/report/is-report-cache-body';
 import { parseReportSubmitDisplay } from '@/components/chat/report/build-report-submit-text';
 import { ReportSubmitUserBody } from '@/components/chat/report/report-submit-user-body';
 import { SurfaceRenderer, surfaceHasVisibleContent } from '@/lib/a2ui/SurfaceRenderer';
@@ -667,19 +670,34 @@ export function CopilotPanel({
                               message={msg}
                               onAgentRun={async ({ message: runText, metadata }) => {
                                 stickToBottomRef.current = true;
+                                const idsBefore = new Set(
+                                  useChatStore.getState().messages.map((m) => m.id),
+                                );
                                 chat.sendMessage(runText, undefined, metadata, {
                                   skipUserBubble: true,
                                 });
-                                // 等本轮生成结束，取最新助手气泡正文供缓存回写
+                                const pickThisRound = (): string | undefined => {
+                                  const contents = useChatStore
+                                    .getState()
+                                    .messages.filter(
+                                      (m) =>
+                                        m.role === 'assistant' &&
+                                        !m.reportParamCard &&
+                                        !idsBefore.has(m.id),
+                                    )
+                                    .map((m) => m.content);
+                                  return pickReportCacheBody(contents);
+                                };
+                                // 等本轮生成结束；只回写本轮新助手气泡，禁止扫到上一轮「来自缓存」。
+                                const waitUntil = Date.now() + 15 * 60 * 1000;
                                 await new Promise<void>((resolve) => {
-                                  const started = Date.now();
                                   const tick = () => {
                                     const st = useChatStore.getState();
                                     if (!st.isGenerating) {
                                       resolve();
                                       return;
                                     }
-                                    if (Date.now() - started > 15 * 60 * 1000) {
+                                    if (Date.now() > waitUntil) {
                                       resolve();
                                       return;
                                     }
@@ -687,15 +705,14 @@ export function CopilotPanel({
                                   };
                                   window.setTimeout(tick, 600);
                                 });
-                                const msgs = useChatStore.getState().messages;
-                                for (let i = msgs.length - 1; i >= 0; i -= 1) {
-                                  const m = msgs[i];
-                                  const body = m.content?.trim() || '';
-                                  if (m.role === 'assistant' && body && !isNonReportCacheBody(body)) {
-                                    return body;
-                                  }
+                                let body = pickThisRound();
+                                // done 后仍可能有一两帧正文；再等最多 2s。
+                                const lateUntil = Date.now() + 2000;
+                                while (!body && Date.now() < lateUntil) {
+                                  await new Promise((r) => window.setTimeout(r, 200));
+                                  body = pickThisRound();
                                 }
-                                return undefined;
+                                return body;
                               }}
                             />
                           );
@@ -944,6 +961,8 @@ function ChatBubble({
       : [];
   const sources = mergeKbSources(contentSplit.sources, surfaceSources);
   const body = contentSplit.body;
+  const displayBody = isUser || message.role === 'tool' ? body : stripReportPreamble(body);
+  const displayHasText = displayBody.trim().length > 0;
   const reportSubmitDisplay = isUser
     ? (message.reportSubmitDisplay ?? parseReportSubmitDisplay(rawContent))
     : null;
@@ -993,7 +1012,7 @@ function ChatBubble({
   const showThinkingPlaceholder =
     !isUser &&
     isStreaming &&
-    body.trim().length === 0 &&
+    !displayHasText &&
     !hasEffectiveSurface &&
     sources.length === 0;
 
@@ -1003,12 +1022,12 @@ function ChatBubble({
           rawContent !== '（附件）' &&
           !(message.attachments?.length && rawContent.startsWith('（用户发送了附件）')),
       )
-    : body.trim().length > 0 || showThinkingPlaceholder || hasEffectiveSurface;
+    : displayHasText || showThinkingPlaceholder || hasEffectiveSurface;
 
   const showEmptyDeliveredHint =
     !isUser &&
     !isStreaming &&
-    body.trim().length === 0 &&
+    !displayHasText &&
     !hasEffectiveSurface &&
     sources.length === 0 &&
     message.status === 'delivered';
@@ -1043,8 +1062,8 @@ function ChatBubble({
           )
         ) : showBody || showEmptyDeliveredHint || turnProgress ? (
           <div className="space-y-1.5">
-            {body.trim().length > 0 ? (
-              <MarkdownView content={body} className="prose prose-sm max-w-none dark:prose-invert" />
+            {displayHasText ? (
+              <MarkdownView content={displayBody} className="prose prose-sm max-w-none dark:prose-invert" />
             ) : showEmptyDeliveredHint ? (
               <p className="text-xs text-muted-foreground">
                 未收到有效回复（界面为空或无文字），可重试提问
@@ -1055,7 +1074,7 @@ function ChatBubble({
                 <span>正在思考…</span>
               </div>
             ) : null}
-            {isStreaming && body.trim().length > 0 ? (
+            {isStreaming && displayHasText ? (
               <span className="inline-block h-4 w-1.5 animate-pulse rounded-sm bg-foreground/40 align-middle" />
             ) : null}
             {/* 步骤条必须在「正在思考」同一气泡内、文字下方 */}
@@ -1082,7 +1101,7 @@ function ChatBubble({
         ) : null}
 
         {!isUser && message.surfaceId && (surfaceVisible || surfacePending) ? (
-          <div className={cn(body.trim().length > 0 || showThinkingPlaceholder ? 'mt-2' : undefined)}>
+          <div className={cn(displayHasText || showThinkingPlaceholder ? 'mt-2' : undefined)}>
             <SurfaceRenderer surfaceId={message.surfaceId} />
           </div>
         ) : null}

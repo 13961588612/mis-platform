@@ -379,6 +379,55 @@ describe('空 done + messageId / 安全超时回填', () => {
     });
   });
 
+  it('coordinator__decide chitchat：无 stream 帧时把 message 写入助手气泡', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => ({ ok: true, json: async () => ({ code: 0, data: [] }) }) as never),
+    );
+    const { result } = renderHook(() => useChat({ autoConnect: true }));
+    await waitFor(() => expect(sseHarness.getOnEvent()).toBeTruthy());
+
+    act(() => {
+      result.current.sendMessage('1+1等于几');
+    });
+    expect(useChatStore.getState().isGenerating).toBe(true);
+
+    await act(async () => {
+      sseHarness.getOnEvent()?.({
+        type: 'tool.step',
+        phase: 'start',
+        toolName: 'coordinator__decide',
+        toolCallId: 'tc-decide-1',
+        args: { action: 'chitchat' },
+      });
+      sseHarness.getOnEvent()?.({
+        type: 'tool.step',
+        phase: 'result',
+        toolName: 'coordinator__decide',
+        toolCallId: 'tc-decide-1',
+        result: {
+          ok: true,
+          output: JSON.stringify({ ok: true, action: 'chitchat', message: '1+1 等于 2。' }),
+        },
+      });
+    });
+
+    const assistant = useChatStore.getState().messages.find((m) => m.role === 'assistant');
+    expect(assistant?.content).toBe('1+1 等于 2。');
+
+    await act(async () => {
+      sseHarness.getOnEvent()?.({
+        type: 'done',
+        messageId: 'a-chitchat',
+        sessionId: SID,
+      });
+    });
+    expect(useChatStore.getState().isGenerating).toBe(false);
+    expect(useChatStore.getState().messages.find((m) => m.role === 'assistant')?.content).toBe(
+      '1+1 等于 2。',
+    );
+  });
+
   it('空 done 带 messageId：解锁并回拉历史正文（不误报失败）', async () => {
     const historyPayload = {
       code: 0,

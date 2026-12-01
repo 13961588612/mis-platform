@@ -22,7 +22,8 @@ aliases:
 
 独立服务。模板 `SPM-STORE-DAY-REPORT` 绑本 `skill_id`。  
 **禁止** `skill` 任何其它 `sm-shop-ops-*-report`。周报/月报走 week/month-report。  
-MCP 的 `apiName` 用下表**右列**，禁止把 `S1`/`P1` 当接口名传入。槽位齐不问。成文后禁止再 MCP。
+MCP 的 `apiName` 用下表**右列**，禁止把 `S1`/`P1` 当接口名传入。槽位齐不问。成文后禁止再 MCP。  
+对用户可见正文**禁止**过程旁白（如 `I'll load the diary report skill first` / 「正在加载 skill」）；直接从标题成文。
 
 ## 0. 代号 → apiName（调用只认右列）
 

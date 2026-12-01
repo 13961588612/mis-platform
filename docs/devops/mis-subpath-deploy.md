@@ -25,7 +25,7 @@
 | recon 静态 | `/mis/recon/` | `/ai-askdata-client/recon/` | `/usr/local/app/recon` |
 | spm 静态 | `/mis/spm/` | `/ai-askdata-client/spm/` | `/usr/local/app/spm-admin-web` |
 | imap 静态 | `/mis/imap/` | `/ai-askdata-client/imap/` | 现网 imap 静态目录 |
-| 嵌入页 | `/mis/embed/...` | 同前缀下 `/embed/...` | `embed.html` |
+| 嵌入页 | `/mis/embed/...` | 同前缀下 `/embed/...` | `embed.html`（旧根路径 `/embed/**` 同样落到该文件） |
 
 ```text
 浏览器 ──/mis/**──► S2 Nginx ──rewrite 去 /mis──► Gateway/ai-gateway/静态
@@ -77,8 +77,8 @@
 
 | 层 | 动作 |
 |----|------|
-| 公司边缘 | 并入 `deploy/nginx/mis-edge-ai-askdata-client.conf`：`/ai-askdata-client/` → `http://10.254.26.34/mis/`；**同时**反代 `/mis/`（兼容 Vite/微前端绝对资源） |
-| 边缘头 | `X-Forwarded-Proto: https`；`X-Forwarded-Prefix: /ai-askdata-client` |
+| 公司边缘 | 并入 `deploy/nginx/mis-edge-ai-askdata-client.conf`：正式入口 `/mis/` → S2 `/mis/`；SSE `/mis/api/events`、WS `/mis/ws` 须拆开（勿在通用 location 写死 `Connection "upgrade"`） |
+| 边缘头 | `X-Forwarded-Proto: https`；入口 `/mis` 时 `X-Forwarded-Prefix: /mis` |
 | S2 | 已透传 `X-Forwarded-Prefix` → Gateway → mis-auth（见 `mis-admin-web.conf`） |
 | mis-auth | Cookie Path：有合法 Prefix 用 Prefix，否则 Nacos `mis.auth.cookie.path=/mis` |
 | 壳 | **不必**按外网前缀重打；`getAppBase()` 按 pathname 识别 `/ai-askdata-client` |
@@ -124,6 +124,9 @@
 | `/mis/spm/` 或 `/mis/recon/` **500** | 静态未部署或路径不对。spm 目录为 **`/usr/local/app/spm-admin-web`**（须有 `index.html`）；缺文件时旧 `try_files` 自引用会 500，现用 `@spm_spa` |
 | 以为要改 Nest/spm-service | 不需要；只改前端 + Nginx |
 | `8.173:10081/display-helper-client/` 白屏 | 壳未重建（`getAppBase` 不认该前缀会回落到 `/mis`）；或 nginx 仍写 `X-Forwarded-Prefix /ai-askdata-client` / `Proto https` |
+| `/mis/embed/...` **404** | 旧 `try_files … /embed.html` 会跳出 `/mis/embed` location；应 rewrite 到 `/mis/embed.html`。旧 `/embed/**` 同样落到 `embed.html` |
+| `/api/v1/agent-ops/**` **404** | 原生 `fetch('/api/v1/...')` 未加站点前缀；须 `joinAppPath` / `apiV1Base()` 后重建壳 |
+| embed 能发出、后台已结束、页面无回复 | ssl 边缘常把 SSE 挂起（Network 能看到 `data:` 但 JS `fetch` 收不到头）。前端已在 `/mis/ws/chat` 收回复。另：`coordinator__decide` 闲聊若只下发 tool.step + done、无 `stream`，气泡仍空（网关勿把该工具送进 TOOL_CALL 栈）。 |
 
 ## 7. 相关路径
 

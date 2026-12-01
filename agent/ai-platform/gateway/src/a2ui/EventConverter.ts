@@ -80,6 +80,18 @@ const RENDER_A2UI_TOOL_NAME = 'render_a2ui';
  */
 const INVOKE_AGENT_TOOL_NAME = 'agent__invoke';
 
+/**
+ * Coordinator 决策工具。chitchat/clarify/refuse 的正文在 tool.result 之后以
+ * text.delta 下发；走 TOOL_CALL_* 时 AG-UI 中间件会吞掉随后的 TEXT_MESSAGE_CHUNK，
+ * 界面只剩 tool.step + done。与 agent__invoke 同样只下发 CUSTOM(tool.step)。
+ */
+const DECIDE_TOOL_NAME = 'coordinator__decide';
+
+/** 不可进入 TOOL_CALL 栈的工具：后续 text.delta 必须能到达前端。 */
+function isToolCallStackUnsafe(toolName: string | undefined): boolean {
+  return toolName === INVOKE_AGENT_TOOL_NAME || toolName === DECIDE_TOOL_NAME;
+}
+
 /** render_a2ui tool.call 转换出的 ACTIVITY_SNAPSHOT surfaceId 前缀（与 run 隔离）。 */
 const A2UI_RENDER_SURFACE_PREFIX = 'a2ui';
 
@@ -156,14 +168,16 @@ export class EventConverter {
       case 'text.delta':
         return [this.toTextMessageChunk(event, runId)];
       case 'tool.call': {
-        // agent__invoke：仅 CUSTOM(tool.step)，避免 TOOL_CALL 栈挡住委派中的 text.delta。
-        if (event.toolName === INVOKE_AGENT_TOOL_NAME) {
+        // agent__invoke / coordinator__decide：仅 CUSTOM(tool.step)，避免 TOOL_CALL
+        // 栈挡住随后的 text.delta（闲聊短答、委派 Worker 流式正文）。
+        if (isToolCallStackUnsafe(event.toolName)) {
+          const toolName = event.toolName ?? '';
           const toolCallId = newToolCallId();
           const queue = this.toolCallIdQueues.get(runId) ?? [];
           queue.push(toolCallId);
           this.toolCallIdQueues.set(runId, queue);
           return [
-            this.toToolStepCustom('start', INVOKE_AGENT_TOOL_NAME, toolCallId, event.args),
+            this.toToolStepCustom('start', toolName, toolCallId, event.args),
           ];
         }
         // 协议契约补齐：Python 按原始 tool.call(render_a2ui) 下发（非 ACTIVITY_SNAPSHOT）。
@@ -185,8 +199,9 @@ export class EventConverter {
         ];
       }
       case 'tool.result': {
-        // agent__invoke：与 tool.call 对称，仅 CUSTOM（已在 call 时入队 toolCallId）。
-        if (event.toolName === INVOKE_AGENT_TOOL_NAME) {
+        // agent__invoke / coordinator__decide：与 tool.call 对称，仅 CUSTOM。
+        if (isToolCallStackUnsafe(event.toolName)) {
+          const toolName = event.toolName ?? '';
           const queue = this.toolCallIdQueues.get(runId) ?? [];
           const toolCallId = queue.shift() ?? newToolCallId();
           if (queue.length === 0) {
@@ -195,7 +210,7 @@ export class EventConverter {
           return [
             this.toToolStepCustom(
               'result',
-              INVOKE_AGENT_TOOL_NAME,
+              toolName,
               toolCallId,
               asRecord(event.result),
             ),

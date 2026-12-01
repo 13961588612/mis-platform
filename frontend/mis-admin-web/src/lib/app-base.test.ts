@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { apiV1Base, getAppBase, joinAppPath, joinGatewayPath } from './app-base';
+import { apiV1Base, getAppBase, joinAppPath, joinGatewayPath, stripKnownAppBase } from './app-base';
 
 describe('app-base', () => {
   afterEach(() => {
@@ -34,5 +34,17 @@ describe('app-base', () => {
     expect(apiV1Base()).toBe('/display-helper-client/api/v1');
     expect(joinAppPath('/login')).toBe('/display-helper-client/login');
     expect(joinGatewayPath('/ws/chat')).toBe('/display-helper-client/ws/chat');
+  });
+
+  it('stripKnownAppBase 去掉站点前缀', () => {
+    expect(stripKnownAppBase('/embed/seeyon-a8/chat')).toBe('/embed/seeyon-a8/chat');
+    expect(stripKnownAppBase('/mis/embed/seeyon-a8/chat')).toBe('/embed/seeyon-a8/chat');
+    expect(stripKnownAppBase('/ai-askdata-client/embed/seeyon-a8/chat')).toBe(
+      '/embed/seeyon-a8/chat',
+    );
+    expect(stripKnownAppBase('/display-helper-client/embed/seeyon-a8/chat')).toBe(
+      '/embed/seeyon-a8/chat',
+    );
+    expect(stripKnownAppBase('/mis')).toBe('/');
   });
 });

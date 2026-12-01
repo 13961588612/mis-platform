@@ -25,6 +25,22 @@ export function getAppBase(): string {
   return normalizeViteBase(import.meta.env.BASE_URL);
 }
 
+/**
+ * 去掉已知站点前缀，得到壳内路径。
+ * `/mis/embed/seeyon-a8/chat` → `/embed/seeyon-a8/chat`；无前缀则原样返回。
+ */
+export function stripKnownAppBase(pathname: string): string {
+  const path = pathname.startsWith('http') ? new URL(pathname).pathname : pathname;
+  for (const base of KNOWN_BASES) {
+    if (path === base) return '/';
+    if (path.startsWith(`${base}/`)) {
+      const rest = path.slice(base.length);
+      return rest.startsWith('/') ? rest : `/${rest}`;
+    }
+  }
+  return path;
+}
+
 /** 拼绝对站内路径：`joinAppPath('/login')` → `/mis/login` 或 `/login`。 */
 export function joinAppPath(path: string): string {
   const base = getAppBase();

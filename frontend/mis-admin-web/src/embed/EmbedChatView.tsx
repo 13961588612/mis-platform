@@ -23,6 +23,7 @@ import { getA2uiRegistryEntry, isKnownA2uiComponent } from '@/components/a2ui/re
 import { CopilotCurrentUser } from '@/components/chat/CopilotCurrentUser';
 import { createEmbedBffAdapter, onA2uiEventResult, type EmbedWriteMode } from './embed-bridge';
 import type { A2uiComponentName } from '@/lib/a2ui/types';
+import { stripReportPreamble } from '@/components/chat/report/is-report-cache-body';
 import type { ChatMessage } from '@/lib/chat/types';
 
 // 体积门槛（embed 入口 ≤ 150KB gzip）：react-markdown 体积较大，懒加载为独立 chunk，
@@ -256,6 +257,9 @@ function ChatBubble({ message }: { message: ChatMessage }) {
   }
 
   const isUser = message.role === 'user';
+  const displayContent = isUser
+    ? message.content
+    : stripReportPreamble(message.content);
   return (
     <div className={cn('flex', isUser ? 'justify-end' : 'justify-start')}>
       <div
@@ -267,12 +271,12 @@ function ChatBubble({ message }: { message: ChatMessage }) {
           message.status === 'error' && 'border-destructive/50 text-destructive',
         )}
       >
-        {message.content ? (
+        {displayContent ? (
           isUser ? (
-            <p className="whitespace-pre-wrap break-words">{message.content}</p>
+            <p className="whitespace-pre-wrap break-words">{displayContent}</p>
           ) : (
             <Suspense fallback={<span className="text-muted-foreground">…</span>}>
-              <MarkdownView content={message.content} />
+              <MarkdownView content={displayContent} />
             </Suspense>
           )
         ) : (

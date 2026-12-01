@@ -25,6 +25,10 @@ from src.llm.gateway import LLMGateway
 from src.runtime.a2ui_pending import drain_a2ui_renders
 from src.runtime.base import AgentRuntime
 from src.runtime.events import AgentEvent, HealthStatus, TokenUsage
+from src.runtime.report_preamble import (
+    is_spm_report_agent,
+    maybe_strip_spm_report_preamble,
+)
 from src.runtime.oh_runtime_builder import (
     build_native_query_engine,
     connect_mcp_manager,
@@ -736,7 +740,10 @@ class OpenHarnessRuntime(AgentRuntime):
             # Worker：delta 级真流式（过程旁白也会下发）；Copilot 前端在 tool.step
             # start 时清空气泡旁白，仅保留工具结束后的收尾正文。
             # Coordinator：缓冲到 turn_complete，避免委派旁白泄漏。
-            live_stream_enabled = role_value == "worker"
+            # 超市报表：不直播工具前旁白，收尾再剥 I'll load。
+            live_stream_enabled = role_value == "worker" and not is_spm_report_agent(
+                agent_id
+            )
             turn_text_parts = []
             turn_live_streamed = False
             live_upstream_delta_count = 0
@@ -926,6 +933,7 @@ class OpenHarnessRuntime(AgentRuntime):
                     elif facing:
                         to_emit = facing
                         emit_mode = "turn_complete_dump"
+                    to_emit = maybe_strip_spm_report_preamble(agent_id, to_emit)
                     if to_emit:
                         if ms_to_first_text is None:
                             ms_to_first_text = _elapsed_ms(turn_t0)
@@ -985,6 +993,7 @@ class OpenHarnessRuntime(AgentRuntime):
                     buffered_parts=list(turn_text_parts),
                     has_tool_uses=tool_call_index > 0,
                 )
+                leftover = maybe_strip_spm_report_preamble(agent_id, leftover)
                 turn_text_parts.clear()
                 if leftover:
                     if ms_to_first_text is None:

@@ -42,6 +42,12 @@ describe('embed-session resolvePathHostId / resolveHostIdFromLocation', () => {
     expect(resolvePathHostId('/embed/seeyon-a8/chat/sess-1')).toBe('seeyon-a8');
   });
 
+  it('带子路径前缀仍解析 hostId', () => {
+    expect(resolvePathHostId('/mis/embed/seeyon-a8/chat')).toBe('seeyon-a8');
+    expect(resolvePathHostId('/ai-askdata-client/embed/seeyon-a8/chat')).toBe('seeyon-a8');
+    expect(resolvePathHostId('/display-helper-client/embed/seeyon-a8/chat')).toBe('seeyon-a8');
+  });
+
   it('旧路径 /embed/chat 不误判 hostId=chat', () => {
     expect(resolvePathHostId('/embed/chat')).toBe('');
     expect(resolvePathHostId('/embed/chat/sess-1')).toBe('');

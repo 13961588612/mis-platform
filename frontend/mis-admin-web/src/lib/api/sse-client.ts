@@ -1,4 +1,5 @@
 import { fetchEventSource } from '@microsoft/fetch-event-source';
+import { apiV1Base } from '@/lib/app-base';
 import { useAuthStore } from '@/stores/auth-store';
 
 /**
@@ -44,7 +45,7 @@ export interface SsePostOptions {
  */
 export async function postEventSource(path: string, opts: SsePostOptions): Promise<void> {
   const token = useAuthStore.getState().accessToken;
-  await fetchEventSource(`/api/v1${path}`, {
+  await fetchEventSource(`${apiV1Base()}${path}`, {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
