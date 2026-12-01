@@ -14,7 +14,8 @@ import java.util.Map;
 /**
  * 两轮确认独立巡检（F96，T06-spec §3）：pending 差异双条件升 confirmed。
  * <ul>
- *   <li>条件① 对端 ds 新增成功 pull_run（id 越过 pending_peer_pull_run_id，空拉取也算）；</li>
+ *   <li>条件① 对端 ds 新增成功 pull_run（id 越过 pending_peer_pull_run_id，空拉取也算），
+ *       且本差异已再被对账观测至少一轮（pending_rounds &gt;= 1）；</li>
  *   <li>条件② pending_at 超 pending_max_wait_hours（场景配置，实时读）。</li>
  * </ul>
  * 由 ConfirmJob 定时触发；升级用乐观 UPDATE WHERE status='pending'，与对账引擎并发安全。
@@ -67,9 +68,13 @@ public class TwoRoundConfirmService {
         return stats;
     }
 
-    /** 条件①：对端最新成功 pull_run id 越过首次 pending 记录的水位 */
+    /** 条件①：对端最新成功 pull_run id 越过首次 pending 记录的水位 + 已再经至少一轮对账仍配不上 */
     private boolean upgradeByPeer(DetailDao.PendingRow row) {
         if (row.pendingPeerPullRunId == null) {
+            return false;
+        }
+        if (row.pendingRounds < 1) {
+            // 拉取推进不等于对账轮次：未再被对账观测过 → 观察期未满，不升级
             return false;
         }
         long peerMaxId = pullRunDao.findMaxSuccessId(row.pendingPeerDsCode);

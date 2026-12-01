@@ -39,7 +39,12 @@ class TwoRoundConfirmServiceTest {
 
     private DetailDao.PendingRow pending(long id, String scenario, String peerDs, Long peerId,
                                          LocalDateTime pendingAt) {
-        return new DetailDao.PendingRow(id, scenario, "ck1", peerDs, peerId, pendingAt);
+        return pending(id, scenario, peerDs, peerId, pendingAt, 1);
+    }
+
+    private DetailDao.PendingRow pending(long id, String scenario, String peerDs, Long peerId,
+                                         LocalDateTime pendingAt, int rounds) {
+        return new DetailDao.PendingRow(id, scenario, "ck1", peerDs, peerId, pendingAt, rounds);
     }
 
     private ReconScenario scenario(int waitHours) {
@@ -64,6 +69,21 @@ class TwoRoundConfirmServiceTest {
         assertEquals(1, stats.upgradedPeer);
         assertEquals(0, stats.upgradedTimeout);
         Mockito.verify(detailDao).confirmPending(1, "peer_advanced");
+    }
+
+    @Test
+    void peerAdvancedWithoutReconRoundStaysPending() {
+        // 对端拉取已推进，但本差异还没被下一轮对账再观测过（pending_rounds=0）→ 不能升级
+        when(detailDao.scanPending()).thenReturn(List.of(
+                pending(1, "sc", "right", 100L, LocalDateTime.now().minusMinutes(5), 0)));
+        when(pullRunDao.findMaxSuccessId("right")).thenReturn(150L);
+        when(scenarioRepository.findByScenarioCode("sc")).thenReturn(Optional.of(scenario(24)));
+
+        TwoRoundConfirmService.ConfirmStats stats = service.scan();
+
+        assertEquals(1, stats.scanned);
+        assertEquals(0, stats.upgradedPeer);
+        Mockito.verify(detailDao, Mockito.never()).confirmPending(anyLong(), anyString());
     }
 
     @Test

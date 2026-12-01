@@ -1,5 +1,6 @@
 package com.mis.recon.job;
 
+import com.mis.recon.service.engine.OrphanSeqRepairService;
 import com.mis.recon.service.engine.TwoRoundConfirmService;
 import com.mis.recon.service.engine.ZombieWatchService;
 import lombok.extern.slf4j.Slf4j;
@@ -22,6 +23,9 @@ public class ConfirmJob extends QuartzJobBean {
     @Autowired
     private ZombieWatchService zombieWatchService;
 
+    @Autowired
+    private OrphanSeqRepairService orphanSeqRepairService;
+
     @Override
     protected void executeInternal(JobExecutionContext context) {
         try {
@@ -37,6 +41,11 @@ public class ConfirmJob extends QuartzJobBean {
                     zombie.pullFailed, zombie.reconFailed);
         } catch (Exception e) {
             log.error("zombie inspect failed", e);
+        }
+        try {
+            orphanSeqRepairService.repair();   // 孤儿行补偿：倒挂序号重打，让其重回消费窗口
+        } catch (Exception e) {
+            log.error("orphan seq repair failed", e);
         }
     }
 }

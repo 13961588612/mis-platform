@@ -15,6 +15,9 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
 
+import java.time.LocalDateTime;
+import java.time.format.DateTimeParseException;
+
 /**
  * 场景配置服务（F79）。uses_json 为派生汇总，DTO 不接收、本服务不手动维护（G12 由 CheckService 回写）。
  */
@@ -93,6 +96,23 @@ public class ScenarioService {
         e.setOnDegraded(blankToDefault(req.getOnDegraded(), "proceed"));
         e.setOnEmpty(blankToDefault(req.getOnEmpty(), "proceed"));
         e.setOnError(blankToDefault(req.getOnError(), "proceed"));
+        e.setCompareStart(parseDateTime(req.getCompareStart()));
         e.setEnabled(Boolean.TRUE.equals(req.getEnabled()) ? 1 : 0);
+    }
+
+    /** 解析对账起始边界；兼容 "2026-11-19 09:00:00" 与 "2026-11-19T09:00" 两种写法，空串=null。 */
+    private static LocalDateTime parseDateTime(String s) {
+        if (!StringUtils.hasText(s)) {
+            return null;
+        }
+        String v = s.trim().replace(' ', 'T');
+        if (v.length() == 16) {
+            v = v + ":00";
+        }
+        try {
+            return LocalDateTime.parse(v);
+        } catch (DateTimeParseException ex) {
+            throw new BizException(ErrorCode.PARAM_ERROR, "对账起始边界格式不正确: " + s);
+        }
     }
 }

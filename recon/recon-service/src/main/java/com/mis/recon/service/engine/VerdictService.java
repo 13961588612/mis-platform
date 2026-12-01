@@ -226,6 +226,14 @@ public class VerdictService {
 
         DetailDao.IdentityState state = detailDao.findIdentity(scenario.scenarioCode, check.checkName,
                 PAIR_SEGMENT, hash);
+        // 对账起始边界（compare_start）：边界之前的行不新建单边差异。
+        // 场景：数据源首次拉取默认回看 24h，两侧配置时间不同时早期区段必然只有一侧有数据，属误报。
+        // 仅拦"新建"，已在池中的差异仍走原有两轮确认流程，不影响历史处理。
+        if (state == null && scenario.compareStart != null && row.getRecord() != null
+                && row.getRecord().getRecordTime() != null
+                && row.getRecord().getRecordTime().isBefore(scenario.compareStart)) {
+            return;
+        }
         if (state == null) {
             long peerMaxId = pullRunDao.findMaxSuccessId(peerDs);
             DetailDao.DetailUpsert up = baseUpsert(scenario, check, diffType, "pending", hash, display);
@@ -255,7 +263,9 @@ public class VerdictService {
         boolean reopened = false;
         if ("pending".equals(state.status)) {
             long peerMaxId = pullRunDao.findMaxSuccessId(peerDs);
-            boolean peerAdvanced = state.pendingPeerPullRunId != null && peerMaxId > state.pendingPeerPullRunId;
+            boolean peerAdvanced = state.pendingPeerPullRunId != null && peerMaxId > state.pendingPeerPullRunId
+                    // 两轮确认口径：对端推进只证明"拉取跑过一轮"，还须本差异再经历至少一轮对账仍配不上
+                    && state.pendingRounds >= 1;
             boolean timeout = state.pendingAt != null
                     && LocalDateTime.now().minusHours(scenario.pendingMaxWaitHours).isAfter(state.pendingAt);
             if (peerAdvanced || timeout) {
@@ -285,6 +295,10 @@ public class VerdictService {
                 .customContext(customCtx).build());
         long id = detailDao.upsertDetail(up);
         detailDao.upsertAnchors(id, List.of(new DetailDao.AnchorRow(side, row.getDsCode(), row.getRecordKey())));
+        if ("pending".equals(targetStatus)) {
+            // 记一次"对账再观测"，下一轮起 pendingRounds>=1 才允许 peer_advanced 升级
+            detailDao.bumpPendingRounds(id);
+        }
         if (upgraded || reopened) {
             detailDao.touchConfirmedAt(id);
             if (upgraded) {

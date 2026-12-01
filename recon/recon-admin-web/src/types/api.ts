@@ -92,9 +92,11 @@ export interface ReconScenario {
   cron_expr?: string;
   report_cron?: string;
   pending_max_wait_hours?: number;
-  pool_max_age_hours?: number;
+  pool_max_age_days?: number;
   hooks_json?: string;
   uses_json?: string;
+  /** 对账起始边界：早于该时刻的数据不参与对账（不产生单边差异），留空=不限制 */
+  compare_start?: string | null;
   enabled: number;
   created_at?: string;
   updated_at?: string;
@@ -342,6 +344,18 @@ export interface PullRunRow {
   err_msg?: string | null;
   started_at?: string;
   finished_at?: string | null;
+}
+
+/**
+ * 拉取运行详情（监控页「健康详情」）。
+ * health_detail_json / readiness_log 是后端 JSONB 列的原文，解析失败按空处理。
+ */
+export interface PullRunDetailRow extends PullRunRow {
+  health_detail_json?: string | null;
+  readiness_passed?: number | null;
+  readiness_degraded?: number | null;
+  readiness_log?: string | null;
+  clock_skew_ms?: number | null;
 }
 
 export interface ReportTriggerResp {

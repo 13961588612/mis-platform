@@ -149,6 +149,55 @@ public class LedgerDao {
         return seq == null ? 0 : seq;
     }
 
+    /**
+     * 序号倒挂补偿（孤儿行捞回）：同一 ds 内"写入更晚却拿到更小 update_seq"的行，
+     * 说明它可能已被消费游标越过、再也不会进入对账数据集（表现为两边都有数据却长期报单边差异）。
+     * <p>此处重打号（并刷新 updated_at，保证重打后自身不再被判为倒挂，避免反复命中），
+     * 让它在下一个消费窗口重新进入数据集，与池里还原的对锚点行完成配对。</p>
+     * <p>两个边界：① 只处理序号已被水位越过（update_seq &lt;= committed_seq）的行——只有这些行才有
+     * "永远不会被消费"的风险；② 只扫描最近 N 分钟写入的行——倒挂只发生在紧邻的相邻批次之间，
+     * 短窗口既够用，又避免历史数据里被人为重打号过的行造成误判（重打号会抬高其序号）。</p>
+     *
+     * @param windowMinutes 只扫描最近 N 分钟写入的行
+     * @param maxRows       单次最多重打号行数（异常时逐轮消化，不阻塞巡检）
+     * @return 实际重打号行数
+     */
+    public int repairInvertedSeq(int windowMinutes, int maxRows) {
+        List<Long> ids = jdbcTemplate.queryForList("""
+                WITH w AS (SELECT ds_code, committed_seq FROM recon_seq_watermark),
+                     tx AS (
+                       -- 一次拉取 = 一个事务，事务内 now() 相同：只能跨事务比较，事务内 id 顺序与取号顺序不保证一致
+                       SELECT r.ds_code, r.updated_at,
+                              MIN(r.update_seq) AS tx_min, MAX(r.update_seq) AS tx_max
+                         FROM recon_source_record r
+                        WHERE r.updated_at > now() - (? * interval '1 minute')
+                        GROUP BY r.ds_code, r.updated_at
+                     ),
+                     run AS (
+                       SELECT ds_code, updated_at,
+                              MAX(tx_max) OVER (PARTITION BY ds_code ORDER BY updated_at
+                                                ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING) AS prev_max
+                         FROM tx
+                     )
+                SELECT r.id
+                  FROM recon_source_record r
+                  JOIN run ON run.ds_code = r.ds_code AND run.updated_at = r.updated_at
+                  JOIN w ON w.ds_code = r.ds_code
+                 WHERE run.prev_max IS NOT NULL
+                   AND r.update_seq < run.prev_max           -- 本事务存在比"更早事务最大号"更小的号 → 倒挂
+                   AND r.update_seq <= w.committed_seq       -- 已被消费水位越过，才有"永不进数据集"的风险
+                 ORDER BY r.id
+                 LIMIT ?
+                """, Long.class, windowMinutes, maxRows);
+        if (ids.isEmpty()) {
+            return 0;
+        }
+        jdbcTemplate.batchUpdate(
+                "UPDATE recon_source_record SET update_seq = nextval('recon_update_seq'), updated_at = now() WHERE id = ?",
+                ids, ids.size(), (ps, id) -> ps.setLong(1, id));
+        return ids.size();
+    }
+
     /** 源行值 → 字符串（时间统一 yyyy-MM-dd HH:mm:ss；null 保留），供 record_data 序列化 */
     private Map<String, Object> normalizeRow(Map<String, Object> row) {
         Map<String, Object> normalized = new LinkedHashMap<>(row.size());
