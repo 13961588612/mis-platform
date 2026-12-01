@@ -142,6 +142,7 @@ class OutboundProxyManager:
         for endpoint in (
             self._settings.DEEPSEEK_API_ENDPOINT,
             self._settings.QWEN_API_ENDPOINT,
+            getattr(self._settings, "SPEECH_ASR_ENDPOINT", "") or "",
         ):
             h = self._normalize_host(endpoint)
             if h:

@@ -547,10 +547,18 @@ class Settings(BaseSettings):
     QWEN_API_KEY: str = ""
     QWEN_API_ENDPOINT: str = "https://dashscope.aliyuncs.com/compatible-mode/v1"
 
-    # Copilot 语音转写（复用 QWEN_API_KEY，不另造密钥）
+    # Copilot 语音转写（默认复用 QWEN_*；LiteLLM 未挂 ASR 时可单独指向 DashScope）
     SPEECH_ASR_MODEL: str = Field(
         default="qwen3-asr-flash",
         description="短语音同步 ASR 模型（DashScope compatible-mode）",
+    )
+    SPEECH_ASR_ENDPOINT: str = Field(
+        default="",
+        description="ASR OpenAI 兼容根地址；空则复用 QWEN_API_ENDPOINT",
+    )
+    SPEECH_ASR_API_KEY: str = Field(
+        default="",
+        description="ASR API Key；空则复用 QWEN_API_KEY",
     )
     SPEECH_MAX_SECONDS: int = Field(default=60, ge=1, description="单次录音时长上限（秒）")
     SPEECH_MAX_BYTES: int = Field(

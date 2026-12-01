@@ -34,6 +34,22 @@ export function mapMicError(err: unknown): string {
   return message || '无法开始录音';
 }
 
+export function toSpeechFile(blob: Blob): File {
+  const raw = (blob.type || '').split(';')[0].trim().toLowerCase();
+  const mime =
+    !raw || raw === 'application/octet-stream' || raw === 'video/webm' ? 'audio/webm' : raw;
+  const ext = mime.includes('ogg')
+    ? 'ogg'
+    : mime.includes('mp4')
+      ? 'mp4'
+      : mime.includes('mpeg')
+        ? 'mp3'
+        : mime.includes('wav')
+          ? 'wav'
+          : 'webm';
+  return new File([blob], `voice.${ext}`, { type: mime });
+}
+
 export async function transcribeSpeech(blob: Blob, durationMs: number): Promise<string> {
   if (blob.size > SPEECH_MAX_BYTES) {
     throw new Error(`录音过大（上限 ${SPEECH_MAX_BYTES / 1024 / 1024}MB）`);
@@ -41,8 +57,7 @@ export async function transcribeSpeech(blob: Blob, durationMs: number): Promise<
   if (blob.size === 0) {
     throw new Error('录音为空');
   }
-  const ext = blob.type.includes('ogg') ? 'ogg' : blob.type.includes('mp4') ? 'mp4' : 'webm';
-  const file = new File([blob], `voice.${ext}`, { type: blob.type || 'audio/webm' });
+  const file = toSpeechFile(blob);
   const form = new FormData();
   form.append('file', file);
   form.append('duration_ms', String(Math.round(durationMs)));

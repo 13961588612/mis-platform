@@ -6,7 +6,14 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
-from src.speech.transcribe import audio_format_of, transcribe_audio, validate_audio, _extract_text
+from src.speech.transcribe import (
+    audio_format_of,
+    effective_audio_mime,
+    map_asr_http_error,
+    transcribe_audio,
+    validate_audio,
+    _extract_text,
+)
 from src.utils.exceptions import SpeechTranscribeError
 
 
@@ -32,6 +39,40 @@ def test_validate_audio_rejects_over_duration() -> None:
 
 def test_audio_format_webm_codec_suffix() -> None:
     assert audio_format_of("audio/webm;codecs=opus", "blob") == "webm"
+
+
+def test_effective_mime_octet_stream_uses_filename() -> None:
+    assert effective_audio_mime("application/octet-stream", "voice.webm") == "audio/webm"
+
+
+def test_effective_mime_video_webm() -> None:
+    assert effective_audio_mime("video/webm;codecs=opus", "voice.webm") == "audio/webm"
+
+
+def test_validate_audio_accepts_octet_stream_webm() -> None:
+    validate_audio(
+        b"xx",
+        "application/octet-stream",
+        None,
+        max_bytes=100,
+        max_seconds=60,
+        filename="voice.webm",
+    )
+
+
+def test_validate_audio_still_rejects_image() -> None:
+    with pytest.raises(ValueError, match="仅支持"):
+        validate_audio(b"xx", "image/png", None, max_bytes=100, max_seconds=60, filename="a.png")
+
+
+def test_map_asr_http_error_invalid_model() -> None:
+    err = map_asr_http_error(
+        400,
+        "/chat/completions: Invalid model name passed in model=qwen3-asr-flash",
+        "qwen3-asr-flash",
+    )
+    assert err.code == 5031
+    assert "没有 qwen3-asr-flash" in err.message
 
 
 def test_extract_text_from_choices() -> None:
