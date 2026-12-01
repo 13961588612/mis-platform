@@ -181,6 +181,7 @@ sudo nginx -t && sudo systemctl reload nginx
 | 对话 WS 失败 | `/mis/ws` 是否指到 3100；`GATEWAY_HOST=0.0.0.0` |
 | 嵌入空白 / postMessage 拒 | 构建时 `VITE_PARENT_ORIGINS`；nginx `frame-ancestors` |
 | `/mis/embed/seeyon-a8/chat` **404** | `mis-admin-web.conf` 须 rewrite 到 `/mis/embed.html`（勿 try_files 回 `/embed.html`）；dist 含 `embed.html`；reload nginx |
+| `/mis/embed-host-demo.html` 跳到 `/mis/embed/chat` | 旧 `location /mis/embed` 会前缀匹配 demo 文件；改为 `=` + `^~ /mis/embed/`，demo 走静态 `dist/` |
 | `/api/v1/agent-ops/sessions/...` **404** | 旧包 `fetch('/api/v1/...')` 打站点根；应走 `joinAppPath` / `apiV1Base()` → `/mis/api/v1/...`，须重建壳 |
 
 ### 阶段2（外网）

@@ -49,6 +49,8 @@ import { useAttachmentComposer } from '@/lib/chat/useAttachmentComposer';
 import { appendTranscript } from '@/lib/chat/speech-transcribe';
 import { useVoiceInput } from '@/lib/chat/use-voice-input';
 import { AttachmentChips } from '@/components/chat/AttachmentChips';
+import { BubbleHoverToolbar } from '@/components/chat/bubble-hover-toolbar';
+import { ASSISTANT_BUBBLE_BG, USER_BUBBLE_BG } from '@/components/chat/chat-bubble-theme';
 import { AttachmentList } from '@/components/chat/AttachmentList';
 import { AssistantAvatar, UserAvatar } from '@/components/chat/CopilotAvatars';
 import { CopilotCurrentUser, useCopilotUserLabel } from '@/components/chat/CopilotCurrentUser';
@@ -751,7 +753,10 @@ export function CopilotPanel({
                       {showOrphanThinking ? (
                         <div className="flex items-start gap-3 py-1">
                           <AssistantAvatar className="mt-0.5 h-8 w-8" />
-                          <div className="max-w-[85%] space-y-1.5 rounded-2xl border bg-card px-3.5 py-2.5 text-xs text-muted-foreground shadow-sm">
+                          <div
+                            className="max-w-[85%] space-y-1.5 rounded-2xl border border-black/5 px-3.5 py-2.5 text-xs text-muted-foreground"
+                            style={{ backgroundColor: ASSISTANT_BUBBLE_BG }}
+                          >
                             <div className="flex items-center gap-2">
                               <Loader2 className="h-3.5 w-3.5 animate-spin" />
                               正在思考…
@@ -1032,17 +1037,27 @@ function ChatBubble({
     sources.length === 0 &&
     message.status === 'delivered';
 
+  const copyText = isUser
+    ? reportSubmitDisplay
+      ? [reportSubmitDisplay.summary, reportSubmitDisplay.detail].filter(Boolean).join('\n')
+      : rawContent
+    : displayBody;
+
   const bubble = (
     <div
       className={cn(
-        'rounded-2xl px-3.5 py-2.5 text-sm',
-        // 含 A2UI/Surface 时占满行宽，避免 data-table 在 85% 气泡内被压扁
+        'flex flex-col',
         isUser || !hasSurfaceSlot ? 'max-w-[85%]' : 'min-w-0 w-full max-w-full',
-        isUser
-          ? 'bg-primary text-primary-foreground'
-          : 'border bg-card text-foreground shadow-sm',
+        isUser ? 'items-end' : 'items-start',
+      )}
+    >
+    <div
+      className={cn(
+        'rounded-2xl px-3.5 py-2.5 text-sm',
+        isUser ? 'w-fit max-w-full text-white' : 'w-full border border-black/5 text-foreground',
         message.status === 'error' && 'border-destructive/50 text-destructive',
       )}
+      style={{ backgroundColor: isUser ? USER_BUBBLE_BG : ASSISTANT_BUBBLE_BG }}
     >
       <KbSourceHostProvider mode="host">
         {isUser ? (
@@ -1053,12 +1068,12 @@ function ChatBubble({
                 detail={reportSubmitDisplay.detail}
               />
             ) : (
-              <p className="whitespace-pre-wrap break-words text-primary-foreground">
+              <p className="whitespace-pre-wrap break-words text-white">
                 {rawContent}
               </p>
             )
           ) : message.attachments && message.attachments.length > 0 ? null : (
-            <p className="text-xs text-primary-foreground/70">（无文本）</p>
+            <p className="text-xs text-white/70">（无文本）</p>
           )
         ) : showBody || showEmptyDeliveredHint || turnProgress ? (
           <div className="space-y-1.5">
@@ -1122,19 +1137,21 @@ function ChatBubble({
         ) : null}
       </KbSourceHostProvider>
     </div>
+    <BubbleHoverToolbar text={copyText} align={isUser ? 'right' : 'left'} />
+    </div>
   );
 
   if (isUser) {
     return (
-      <div className="flex items-start justify-end gap-3 py-1">
+      <div className="group flex items-start justify-end gap-3 py-1">
         {bubble}
-        <UserAvatar name={userLabel} className="mt-0.5 h-8 w-8" />
+        <UserAvatar name={userLabel} className="mt-0.5 h-8 w-8 bg-[#1677FF]" />
       </div>
     );
   }
 
   return (
-    <div className="flex items-start gap-3 py-1">
+    <div className="group flex items-start gap-3 py-1">
       <AssistantAvatar className="mt-0.5 h-8 w-8" />
       {bubble}
     </div>

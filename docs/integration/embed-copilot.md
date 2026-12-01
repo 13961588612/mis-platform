@@ -59,6 +59,8 @@ embed ──WS/SSE Bearer misJwt──► Gateway（agentId=mis-copilot）
 |------|------|
 | 路径 `{hostId}` | 已注册宿主 ID（与 `agent_external_host.host_id` 一致）；推荐 `/embed/{hostId}/chat` |
 | `writeMode` | 缺省 `bridge`；`direct` 为备选（需 CORS，不推荐首接）；可用 query |
+| `attachment` / `attach` | 附件按钮；缺省显示。`0` / `false` / `off` / `no` 隐藏 |
+| `voice` / `mic` | 语音按钮；缺省显示。取值同上 |
 | `:sessionId` | 可选路径 `/embed/{hostId}/chat/:sessionId` 续接指定会话 |
 
 兼容旧链：`/embed/chat?hostId=`。

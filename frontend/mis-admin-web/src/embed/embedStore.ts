@@ -32,6 +32,10 @@ export interface EmbedPageContext {
   permissions?: string[];
   /** 兑换响应的 mappedUserId（仅展示，P4 身份不受信）。 */
   mappedUserId?: string;
+  /** 是否显示附件按钮；未传则看 URL / 默认显示。 */
+  showAttachment?: boolean;
+  /** 是否显示语音按钮；未传则看 URL / 默认显示。 */
+  showVoice?: boolean;
 }
 
 interface EmbedState {

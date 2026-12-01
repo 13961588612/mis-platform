@@ -132,10 +132,20 @@
     <main>
       <section class="panel">
         <label for="embedOrigin">Embed 页 origin（MIS Web）</label>
-        <input id="embedOrigin" value="" placeholder="http://localhost:5173" />
+        <input id="embedOrigin" value="" placeholder="http://10.254.26.34/mis" />
 
         <label for="hostId">hostId</label>
         <input id="hostId" value="embed-demo" />
+
+        <label>输入区按钮</label>
+        <div class="row" style="margin-top:0.25rem">
+          <label style="display:flex;align-items:center;gap:0.35rem;margin:0;color:inherit">
+            <input type="checkbox" id="showAttachment" checked /> 附件
+          </label>
+          <label style="display:flex;align-items:center;gap:0.35rem;margin:0;color:inherit">
+            <input type="checkbox" id="showVoice" checked /> 语音
+          </label>
+        </div>
 
         <label for="misJwt">MIS JWT（本地联调可粘贴登录后的 accessToken；生产应由后端 exchange）</label>
         <textarea id="misJwt" placeholder="eyJhbGciOiJSUzI1NiIsInR5cCI6IkpXVCJ9..."></textarea>
@@ -183,11 +193,45 @@
         const frame = $('copilot');
         const statusEl = $('frameStatus');
 
+        const KNOWN_BASES = ['/display-helper-client', '/ai-askdata-client', '/mis'];
+
         function defaultOrigin() {
           return window.location.origin;
         }
 
-        $('embedOrigin').value = defaultOrigin();
+        function appBaseFromPath() {
+          const p = window.location.pathname || '';
+          for (let i = 0; i < KNOWN_BASES.length; i++) {
+            const b = KNOWN_BASES[i];
+            if (p === b || p.startsWith(b + '/')) return b;
+          }
+          return '';
+        }
+
+        /** origin 给 postMessage；base 给 iframe src（生产 /mis，本地空）。 */
+        function parseEmbedTarget(raw) {
+          const fallback = { origin: defaultOrigin(), base: appBaseFromPath() };
+          const s = (raw || '').trim();
+          if (!s) return fallback;
+          try {
+            const u = new URL(s.includes('://') ? s : defaultOrigin() + s);
+            let path = (u.pathname || '').replace(/\/$/, '');
+            let base = '';
+            for (let i = 0; i < KNOWN_BASES.length; i++) {
+              const b = KNOWN_BASES[i];
+              if (path === b || path.startsWith(b + '/')) {
+                base = b;
+                break;
+              }
+            }
+            if (!base) base = appBaseFromPath();
+            return { origin: u.origin, base: base };
+          } catch (e) {
+            return fallback;
+          }
+        }
+
+        $('embedOrigin').value = defaultOrigin() + appBaseFromPath();
 
         function log(msg, isErr) {
           const line = '[' + new Date().toISOString().slice(11, 19) + '] ' + msg;
@@ -216,7 +260,7 @@
 
         function pushAuth(reason) {
           const token = $('misJwt').value.trim();
-          const target = $('embedOrigin').value.trim() || defaultOrigin();
+          const target = parseEmbedTarget($('embedOrigin').value).origin;
           if (!token) {
             log('缺少 MIS JWT，无法推送 AUTH_TOKEN', true);
             statusEl.textContent = '等待粘贴 JWT';
@@ -238,6 +282,8 @@
                 title: 'Embed Host Demo',
                 contextRef: parseContextRef(),
                 permissions: permissions(),
+                showAttachment: $('showAttachment').checked,
+                showVoice: $('showVoice').checked,
               },
             },
             target,
@@ -247,16 +293,20 @@
         }
 
         function loadFrame() {
-          const origin = $('embedOrigin').value.trim() || defaultOrigin();
+          const t = parseEmbedTarget($('embedOrigin').value);
           const hostId = encodeURIComponent($('hostId').value.trim() || 'embed-demo');
-          const src = origin.replace(/\/$/, '') + '/embed/' + hostId + '/chat';
+          const qs = [];
+          if (!$('showAttachment').checked) qs.push('attachment=0');
+          if (!$('showVoice').checked) qs.push('voice=0');
+          const src =
+            t.origin + t.base + '/embed/' + hostId + '/chat' + (qs.length ? '?' + qs.join('&') : '');
           frame.src = src;
           statusEl.textContent = '加载中: ' + src;
           log('加载 iframe: ' + src);
         }
 
         window.addEventListener('message', (event) => {
-          const expected = $('embedOrigin').value.trim() || defaultOrigin();
+          const expected = parseEmbedTarget($('embedOrigin').value).origin;
           if (event.origin !== expected) {
             log('忽略非预期 origin: ' + event.origin);
             return;

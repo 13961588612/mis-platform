@@ -3,6 +3,33 @@ import { loadEnv } from 'vite';
 import react from '@vitejs/plugin-react';
 import { fileURLToPath, URL } from 'node:url';
 
+/** 本地 / preview：/embed/{hostId}/chat 落到 embed.html（生产由 nginx rewrite）。 */
+function embedDevFallback() {
+  const rewrite = (req: { url?: string }) => {
+    const raw = req.url ?? '';
+    const path = raw.split('?')[0] ?? '';
+    if (path === '/embed' || path.startsWith('/embed/')) {
+      const query = raw.includes('?') ? raw.slice(raw.indexOf('?')) : '';
+      req.url = `/embed.html${query}`;
+    }
+  };
+  return {
+    name: 'embed-dev-fallback',
+    configureServer(server: { middlewares: { use: (fn: (req: { url?: string }, res: unknown, next: () => void) => void) => void } }) {
+      server.middlewares.use((req, _res, next) => {
+        rewrite(req);
+        next();
+      });
+    },
+    configurePreviewServer(server: { middlewares: { use: (fn: (req: { url?: string }, res: unknown, next: () => void) => void) => void } }) {
+      server.middlewares.use((req, _res, next) => {
+        rewrite(req);
+        next();
+      });
+    },
+  };
+}
+
 export default defineConfig(({ mode }) => {
   // .env.[mode] 中的 VITE_BASE_PATH（生产 /mis/）；dev 默认 /
   const env = loadEnv(mode, process.cwd(), '');
@@ -10,7 +37,7 @@ export default defineConfig(({ mode }) => {
 
   return {
     base,
-    plugins: [react()],
+    plugins: [react(), embedDevFallback()],
     resolve: {
       alias: {
         '@': fileURLToPath(new URL('./src', import.meta.url)),

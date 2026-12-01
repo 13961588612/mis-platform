@@ -49,6 +49,8 @@ function parsePageContext(raw: unknown): EmbedPageContext | null {
     title: typeof raw.title === 'string' ? raw.title : undefined,
     permissions,
     mappedUserId: typeof raw.mappedUserId === 'string' ? raw.mappedUserId : undefined,
+    showAttachment: typeof raw.showAttachment === 'boolean' ? raw.showAttachment : undefined,
+    showVoice: typeof raw.showVoice === 'boolean' ? raw.showVoice : undefined,
   };
 }
 
