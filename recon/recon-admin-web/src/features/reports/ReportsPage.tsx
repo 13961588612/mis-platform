@@ -340,7 +340,7 @@ export function ReportsPage() {
                         {runs?.list.reduce((s, r) => s + r.diff_count, 0) ?? 0}
                       </TableCell>
                       <TableCell className="text-right font-mono text-xs font-semibold">
-                        {yuan(runs?.list.reduce((s, r) => s + (r.diff_amount_sum ?? 0), 0) ?? 0)}
+                        {yuan(runs?.list.reduce((s, r) => s + Number(r.diff_amount_sum ?? 0), 0) ?? 0)}
                       </TableCell>
                       <TableCell colSpan={4} />
                     </TableRow>

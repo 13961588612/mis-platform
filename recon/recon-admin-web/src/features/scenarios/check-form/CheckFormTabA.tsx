@@ -190,6 +190,21 @@ export function CheckFormTabA({
     setRows(state.rows.filter((r) => r.key !== key));
   };
 
+  /** 数据源字段映射中的源字段（行筛选下拉候选） */
+  const sourceFieldsOf = (dsCode: string): string[] => {
+    const ds = dsOptions.find((d) => d.ds_code === dsCode);
+    if (!ds?.fields_json) return [];
+    try {
+      const arr = JSON.parse(ds.fields_json);
+      if (!Array.isArray(arr)) return [];
+      return arr
+        .map((x) => String((x as { source?: string; name?: string })?.source ?? (x as { name?: string })?.name ?? ''))
+        .filter(Boolean);
+    } catch {
+      return [];
+    }
+  };
+
   return (
     <div className="space-y-5">
       {/* 基本信息 */}
@@ -385,6 +400,128 @@ export function CheckFormTabA({
                     )}
                   </div>
                 </div>
+              </div>
+
+              {/* 检查级行筛选：命中才参与本次对账（与数据源级行过滤的"命中即排除"方向相反） */}
+              <div className="space-y-1.5 border-t px-3 py-3">
+                <div className="flex items-center justify-between">
+                  <Label className="text-xs">
+                    行筛选 <span className="en">filter</span>
+                  </Label>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    className="h-6 text-[12px]"
+                    onClick={() =>
+                      updateRow(row.key, {
+                        filter: [...(row.filter ?? []), { field: '', op: 'eq', value: '' }],
+                      })
+                    }
+                  >
+                    <Plus className="mr-1 h-3 w-3" /> 添加条件
+                  </Button>
+                </div>
+                {(row.filter ?? []).length === 0 ? (
+                  <p className="f-note">未配置 —— 该数据源全部行参与本次对账</p>
+                ) : (
+                  <div className="space-y-1.5">
+                    {(row.filter ?? []).map((f, fi) => {
+                      const fieldOptions = sourceFieldsOf(row.ds_code);
+                      const preset = fieldOptions.includes(f.field);
+                      return (
+                        <div key={fi} className="flex items-center gap-2">
+                          <Select
+                            value={preset ? f.field : '__custom__'}
+                            onValueChange={(v) =>
+                              updateRow(row.key, {
+                                filter: (row.filter ?? []).map((x, k) =>
+                                  k === fi ? { ...x, field: v === '__custom__' ? '' : v } : x,
+                                ),
+                              })
+                            }
+                          >
+                            <SelectTrigger className="h-8 w-40 font-mono text-[12px]">
+                              <SelectValue placeholder="选择字段" />
+                            </SelectTrigger>
+                            <SelectContent>
+                              {fieldOptions.map((s) => (
+                                <SelectItem key={s} value={s}>
+                                  {s}
+                                </SelectItem>
+                              ))}
+                              <SelectItem value="__custom__">其他字段（手动输入）</SelectItem>
+                            </SelectContent>
+                          </Select>
+                          {!preset && (
+                            <Input
+                              className="h-8 w-40 font-mono text-[12px]"
+                              placeholder="源字段名（如 handle_type）"
+                              value={f.field}
+                              onChange={(e) =>
+                                updateRow(row.key, {
+                                  filter: (row.filter ?? []).map((x, k) =>
+                                    k === fi ? { ...x, field: e.target.value } : x,
+                                  ),
+                                })
+                              }
+                            />
+                          )}
+                          <Select
+                            value={f.op}
+                            onValueChange={(op) =>
+                              updateRow(row.key, {
+                                filter: (row.filter ?? []).map((x, k) => (k === fi ? { ...x, op } : x)),
+                              })
+                            }
+                          >
+                            <SelectTrigger className="h-8 w-28">
+                              <SelectValue />
+                            </SelectTrigger>
+                            <SelectContent>
+                              <SelectItem value="eq">等于</SelectItem>
+                              <SelectItem value="ne">不等于</SelectItem>
+                              <SelectItem value="not_null">不为空</SelectItem>
+                              <SelectItem value="is_null">为空</SelectItem>
+                            </SelectContent>
+                          </Select>
+                          {f.op === 'eq' || f.op === 'ne' ? (
+                            <Input
+                              className="h-8 w-40 font-mono text-[12px]"
+                              placeholder="比较值"
+                              value={f.value ?? ''}
+                              onChange={(e) =>
+                                updateRow(row.key, {
+                                  filter: (row.filter ?? []).map((x, k) =>
+                                    k === fi ? { ...x, value: e.target.value } : x,
+                                  ),
+                                })
+                              }
+                            />
+                          ) : (
+                            <div className="w-40" />
+                          )}
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="icon"
+                            className="h-8 w-8"
+                            onClick={() =>
+                              updateRow(row.key, {
+                                filter: (row.filter ?? []).filter((_, k) => k !== fi),
+                              })
+                            }
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </Button>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+                <p className="f-note">
+                  命中条件的行才参与本次对账；不配 = 全部参与。多条之间任一命中即保留。
+                </p>
               </div>
             </div>
           ))}

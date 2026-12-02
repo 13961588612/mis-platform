@@ -482,6 +482,37 @@ export function MatchFormTabB({
         </p>
       </div>
 
+      {/* 忽略单边 */}
+      <div className="space-y-2">
+        <Label>
+          忽略单边 <span className="en">ignore_unmatched</span>
+        </Label>
+        <div className="flex flex-wrap gap-2 rounded-md border border-input bg-card p-3">
+          {aliases.length === 0 && (
+            <p className="text-xs text-muted-foreground">请先在 Tab A 配置参与数据源</p>
+          )}
+          {aliases.map((a) => (
+            <label key={a} className="flex cursor-pointer items-center gap-1 rounded border px-2 py-0.5 text-xs">
+              <input
+                type="checkbox"
+                checked={state.ignoreUnmatched.includes(a)}
+                onChange={(e) => {
+                  const set = e.target.checked
+                    ? [...state.ignoreUnmatched, a]
+                    : state.ignoreUnmatched.filter((x) => x !== a);
+                  patch({ ignoreUnmatched: set });
+                }}
+              />
+              <span className="font-mono">{a}</span>
+            </label>
+          ))}
+        </div>
+        <p className="f-note">
+          勾选后：该数据源配不上对侧时，不产生「仅左有 / 仅右有」差异（该侧仍正常参与匹配与金额比较）。
+          例：退款单对原销售单时勾选销售单，未退款的销售单不会进入差异池
+        </p>
+      </div>
+
       {/* 字段归一 */}
       <div className="space-y-2">
         <div className="flex items-center justify-between">

@@ -109,9 +109,86 @@ export function CheckFormDialog({
     }
     setErr(null);
 
+    /* 检查级行筛选校验：空字段会被静默丢弃，eq/ne 空值会过滤掉全部行 */
+    for (let i = 0; i < tabA.rows.length; i++) {
+      const row = tabA.rows[i];
+      const conds = row.filter ?? [];
+      for (let j = 0; j < conds.length; j++) {
+        const f = conds[j];
+        if (!f.field.trim()) {
+          setErr(`数据集 ${row.ds_code || i + 1} 第 ${j + 1} 条行筛选：字段名必填`);
+          return;
+        }
+        if ((f.op === 'eq' || f.op === 'ne') && !f.value) {
+          setErr(`数据集 ${row.ds_code || i + 1} 第 ${j + 1} 条行筛选：等于/不等于需要填写比较值`);
+          return;
+        }
+      }
+    }
+
     const tab = buildTabAPayload(tabA);
     const isSum = tabB.strategy === 'sum_check';
     const isCustom = tabB.strategy === 'custom' || tabB.strategy === 'custom_check';
+
+    /* 两两策略：匹配键完整性 + 比较规则完整性（否则保存成功但运行时全量单边 / 无任何比较） */
+    if (!isSum && !isCustom) {
+      const keyRows = tabB.keyTemplates;
+      if (keyRows.length < 2) {
+        setErr('匹配规则需要至少 2 个数据集');
+        return;
+      }
+      if (tabB.strategy === 'exact_key') {
+        for (const r of keyRows) {
+          if (!r.fields || r.fields.length !== 1) {
+            setErr(`数据集 ${r.alias || '(未选)'} 的精确匹配键必须且只能选 1 个字段`);
+            return;
+          }
+        }
+      } else {
+        const seps = new Set(keyRows.map((r) => r.sep));
+        if (seps.size > 1) {
+          setErr('组合匹配：各数据集的键分隔符必须一致');
+          return;
+        }
+        for (const r of keyRows) {
+          if (!r.fields || r.fields.length === 0) {
+            setErr(`数据集 ${r.alias || '(未选)'} 至少选择 1 个匹配键字段`);
+            return;
+          }
+        }
+      }
+      if (!tabC.rules.length) {
+        setErr('至少需要 1 条比较规则（Tab C 配置）');
+        return;
+      }
+      for (let i = 0; i < tabC.rules.length; i++) {
+        const r = tabC.rules[i];
+        if (!r.name.trim()) {
+          setErr(`比较规则第 ${i + 1} 行：规则名必填`);
+          return;
+        }
+        if (r.compare_mode === 'custom') {
+          if (!r.comparator_class.trim()) {
+            setErr(`比较规则第 ${i + 1} 行：比较器类名必填`);
+            return;
+          }
+        } else if (!r.left_field.trim() || !r.right_field.trim()) {
+          setErr(`比较规则第 ${i + 1} 行：左右字段必填`);
+          return;
+        }
+        if (r.compare_mode === 'equal' && r.tolerance_type !== 'null') {
+          const tv = r.tolerance_value.trim();
+          if (!tv) {
+            setErr(`比较规则第 ${i + 1} 行：已选择容差类型，请填写容差值`);
+            return;
+          }
+          if (r.is_amount && !/^\d+$/.test(tv)) {
+            setErr(`比较规则第 ${i + 1} 行：金额容差必须是整数（单位：分）`);
+            return;
+          }
+        }
+      }
+    }
 
     /* sum_check：勾稽规则至少 1 条、每条 left/right 必填 + 表达式语法/引用合法 */
     if (isSum) {

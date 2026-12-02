@@ -46,6 +46,19 @@ public record RowFilter(String field, String op, String value) {
         return false;
     }
 
+    /**
+     * 检查级过滤（保留语义）：未配置=全部保留；配置后任一条件命中才保留。
+     * <p>与数据源级 {@link #hit}（排除语义）方向相反：一个"命中即要"，一个"命中即不要"。</p>
+     */
+    public static boolean keep(List<RowFilter> include, JsonNode recordData) {
+        return include == null || include.isEmpty() || hit(include, recordData);
+    }
+
+    /** 行对某检查是否可见：先过检查级保留，再过数据源级排除 */
+    public static boolean visible(List<RowFilter> include, List<RowFilter> exclude, JsonNode recordData) {
+        return keep(include, recordData) && !hit(exclude, recordData);
+    }
+
     public boolean matches(JsonNode recordData) {
         if (recordData == null || !recordData.isObject()) {
             return false;

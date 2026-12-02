@@ -1,5 +1,7 @@
 package com.mis.recon.dao;
 
+import com.fasterxml.jackson.databind.annotation.JsonSerialize;
+import com.mis.recon.common.NumberFieldSerializer;
 import com.mis.recon.common.PageResult;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -28,9 +30,11 @@ public class RunAuditDao {
         this.jdbcTemplate = jdbcTemplate;
     }
 
-    /** 报告运行记录 */
+    /** 报告运行记录（diffAmountSum 为统计数值，反控为 JSON number，前端才能正确求和） */
     public record ReportRunRow(long id, String scenarioCode, String reportType,
-                               int diffCount, long diffAmountSum, String sendStatus, String errMsg,
+                               int diffCount,
+                               @JsonSerialize(using = NumberFieldSerializer.class) long diffAmountSum,
+                               String sendStatus, String errMsg,
                                LocalDateTime startedAt, LocalDateTime finishedAt) {
     }
 
