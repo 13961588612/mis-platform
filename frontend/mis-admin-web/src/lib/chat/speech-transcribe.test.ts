@@ -1,5 +1,11 @@
-import { describe, expect, it, vi, beforeEach } from 'vitest';
-import { appendTranscript, mapMicError, toSpeechFile, transcribeSpeech } from './speech-transcribe';
+import { afterEach, describe, expect, it, vi, beforeEach } from 'vitest';
+import {
+  appendTranscript,
+  getMicrophoneStream,
+  mapMicError,
+  toSpeechFile,
+  transcribeSpeech,
+} from './speech-transcribe';
 
 const post = vi.hoisted(() => vi.fn());
 
@@ -16,12 +22,43 @@ describe('appendTranscript', () => {
 });
 
 describe('mapMicError', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
   it('权限拒绝', () => {
     expect(mapMicError({ name: 'NotAllowedError', message: 'denied' })).toBe('未获得麦克风权限');
   });
 
   it('非安全源', () => {
     expect(mapMicError({ name: 'SecurityError', message: 'insecure' })).toContain('浏览器拦截了麦克风');
+  });
+
+  it('http 下缺失 getUserMedia 按拦截处理，不误报浏览器不支持', () => {
+    vi.stubGlobal('isSecureContext', false);
+    expect(mapMicError({ name: 'NotSupportedError', message: 'getUserMedia is not available' })).toContain(
+      '浏览器拦截了麦克风',
+    );
+  });
+});
+
+describe('getMicrophoneStream', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('走 mediaDevices.getUserMedia', async () => {
+    const stream = { id: 'mic' } as unknown as MediaStream;
+    const getUserMedia = vi.fn().mockResolvedValue(stream);
+    vi.stubGlobal('navigator', { mediaDevices: { getUserMedia } });
+    await expect(getMicrophoneStream()).resolves.toBe(stream);
+    expect(getUserMedia).toHaveBeenCalledWith({ audio: true });
+  });
+
+  it('无 API 且非安全源抛 SecurityError', async () => {
+    vi.stubGlobal('isSecureContext', false);
+    vi.stubGlobal('navigator', {});
+    await expect(getMicrophoneStream()).rejects.toMatchObject({ name: 'SecurityError' });
   });
 });
 

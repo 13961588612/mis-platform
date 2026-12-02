@@ -134,6 +134,13 @@ def map_asr_http_error(status: int, raw: str, model: str) -> SpeechTranscribeErr
         )
     if status in {401, 403}:
         return SpeechTranscribeError("语音转写鉴权失败", code=5031)
+    detail = (raw or "").strip().replace("\n", " ")[:80]
+    if status >= 500:
+        return SpeechTranscribeError(
+            f"语音转写失败（上游 HTTP {status}{('：' + detail) if detail else ''}）"
+        )
+    if detail:
+        return SpeechTranscribeError(f"语音转写失败：{detail}")
     return SpeechTranscribeError("语音转写失败")
 
 
@@ -208,7 +215,8 @@ async def transcribe_audio(
             status=response.status_code,
             user_id=user_id,
             model=settings.SPEECH_ASR_MODEL,
-            error=raw[:300],
+            error=(raw[:300] if raw else "(empty body)"),
+            endpoint=url,
         )
         raise map_asr_http_error(response.status_code, raw, settings.SPEECH_ASR_MODEL)
 

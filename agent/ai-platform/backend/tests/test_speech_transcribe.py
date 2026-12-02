@@ -75,6 +75,12 @@ def test_map_asr_http_error_invalid_model() -> None:
     assert "没有 qwen3-asr-flash" in err.message
 
 
+def test_map_asr_http_error_upstream_500() -> None:
+    err = map_asr_http_error(500, "", "qwen3-asr-flash")
+    assert err.code == 4008
+    assert "HTTP 500" in err.message
+
+
 def test_extract_text_from_choices() -> None:
     assert _extract_text({"choices": [{"message": {"content": "  朝阳店日报  "}}]}) == "  朝阳店日报  "
 

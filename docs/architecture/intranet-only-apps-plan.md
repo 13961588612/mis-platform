@@ -124,6 +124,14 @@ mis.access:
       intranet-only: true
       route-prefixes: ["/agent", "/ai"]
       api-prefixes: ["/api/v1/agent-ops"]
+      # Copilot/embed：会话、语音、附件（运营台 skills/mcp 仍拦）
+      api-allow:
+        - { method: GET, path: /api/v1/agent-ops/sessions }
+        - { method: DELETE, path: /api/v1/agent-ops/sessions }
+        - { method: POST, path: /api/v1/agent-ops/sessions }
+        - { method: POST, path: /api/v1/agent-ops/speech/transcribe }
+        - { method: POST, path: /api/v1/agent-ops/files/upload }
+        - { method: GET, path: /api/v1/agent-ops/files }
     iqd:
       intranet-only: true
       route-prefixes: ["/iqd"]
@@ -211,6 +219,7 @@ SPM/IMAP Controller 内重复的 IP 判断删除，统一走过滤器，避免�
 |----|------|
 | 前端 `route-allow` | `/login`、`/portal`、`/task`、`/embed`、`/sso` |
 | API（不配进任何 `api-prefixes`） | `/api/v1/auth/**`、`/api/v1/ai/**`、`/api/v1/ai-reports/**`、`/api/v1/embed/**`、`/api/v1/tasks/**`、消息、财务、对账 |
+| agent `api-allow` | Copilot 会话 / 语音转写 / 附件（`/agent-ops/sessions|speech|files`）；skills/mcp/catalog 仍拦 |
 | Gateway（本方案不改） | `/api/events`、`/api/messages`、`/ws/chat` |
 
 问数运营台 `/api/v1/iqd` 公网拦；Copilot 问数走 Coordinator→Worker 内部，不经浏览器该前缀。
