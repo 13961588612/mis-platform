@@ -168,7 +168,7 @@ function SessionSidebar({
   // 已折叠：渲染细条 + 展开按钮
   if (collapsed) {
     return (
-      <div className="flex w-12 shrink-0 flex-col items-center gap-2 border-r border-border bg-muted py-2">
+      <div className="flex w-12 shrink-0 flex-col items-center gap-2 border-r border-border bg-card py-2">
         <Button
           type="button"
           size="icon"
@@ -184,7 +184,7 @@ function SessionSidebar({
   }
 
   return (
-    <div className="flex w-[280px] shrink-0 flex-col border-r border-border bg-muted">
+    <div className="flex w-[280px] shrink-0 flex-col border-r border-border bg-card">
       <div className="flex shrink-0 items-center gap-2 border-b px-3 py-2.5">
         <span className="text-sm font-semibold">会话</span>
         <span className="ml-auto flex items-center gap-1">
@@ -238,10 +238,8 @@ function SessionSidebar({
                     type="button"
                     onClick={() => onSelectSession(s)}
                     className={cn(
-                      'w-full rounded-md border px-2.5 py-2 text-left text-xs transition-colors',
-                      active
-                        ? 'border-primary/40 bg-primary/5'
-                        : 'border-transparent hover:bg-card/80',
+                      'w-full rounded-md px-2.5 py-2 text-left text-xs transition-colors',
+                      active ? 'bg-muted' : 'hover:bg-muted/60',
                     )}
                   >
                     <div className="truncate font-medium text-foreground">
@@ -1074,7 +1072,7 @@ function ChatBubble({
               </p>
             )
           ) : message.attachments && message.attachments.length > 0 ? null : (
-            <p className="text-xs text-primary-foreground/70">（无文本）</p>
+            <p className="text-xs text-white/70">（无文本）</p>
           )
         ) : showBody || showEmptyDeliveredHint || turnProgress ? (
           <div className="space-y-1.5">

@@ -1,6 +1,6 @@
 /**
- * Copilot / embed 对话气泡。走 shadcn 令牌：用户企业靛、助手浅灰（白壳上可辨）。
- * 勿写死 Ant Design 蓝或纯白底。
+ * Copilot / embed 对话气泡。
+ * 用户侧对齐 embed 指定色（#1677FF 白字）；助手浅灰，避免白壳上糊成一团。
  */
-export const USER_BUBBLE_CLASS = 'bg-primary text-primary-foreground';
+export const USER_BUBBLE_CLASS = 'bg-[#1677FF] text-white';
 export const ASSISTANT_BUBBLE_CLASS = 'border border-border bg-muted/60 text-foreground';
