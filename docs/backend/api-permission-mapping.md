@@ -212,7 +212,7 @@ WHERE ur.user_id = ? AND m.app_id = ?
 | M-10 | 91167 | 00900083 | GET | `/api/v1/modules/{moduleId:[0-9]+}/bindings` | 模块绑定列表 | `system:module:list` | 207 |
 
 > catalog：`91157`「接口模块管理」（type=catalog，module 4，parent 4000，code 00900073）——模块域此前无 sys_api 树根（V8 只建菜单未建 API 树），U-V34-5 裁决新建。
-> 已登记不变量：`GET/PUT /api/v1/roles/{id}/menus`（V2 建 3008/3009，V4 改名 /menus，menu 234 `system:role:assignMenu`）、`GET /api/v1/apps`（V5 9006，menu 90 permission NULL → authOnly）、`GET /api/v1/employees`（V4 1011，menu 201 `system:user:list`）。
+> 已登记不变量：`GET/PUT /api/v1/roles/{id}/menus`（V2 建 3008/3009，V4 改名 /menus，menu 234 `system:role:assignMenu`）、`GET /api/v1/apps`（V5 9006，menu 90 permission NULL → authOnly）、`GET /api/v1/access`（V190 9010，menu 90 authOnly）、`GET /api/v1/employees`（V4 1011，menu 201 `system:user:list`）。
 
 ### 3.7 KB / Agent 接口树域分组（V36，零鉴权影响）
 

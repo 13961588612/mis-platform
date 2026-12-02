@@ -1,6 +1,6 @@
 # 外部 Ticket SSO 入站（URL + ticket → MIS 登录）
 
-> 状态：🚧 开发中（致远适配已开工，见 [`seeyon-a8-ticket-sso.md`](seeyon-a8-ticket-sso.md)）  
+> 状态：🚧 开发中（致远：embed `ticket-exchange` + 管理台 `ticket-login`/`/sso` 已落地，见 [`seeyon-a8-ticket-sso.md`](seeyon-a8-ticket-sso.md)）  
 > 关联：[`embed-copilot.md`](embed-copilot.md)、[`seeyon-a8-ticket-sso.md`](seeyon-a8-ticket-sso.md)（致远 A8）、[`03-permission-design.md`](../ai-fusion/a2ui/03-permission-design.md) §5  
 > 目标读者：Product / Architect / Backend / 外部对接方
 
@@ -72,8 +72,9 @@ https://mis.example.com/embed/crm-portal/chat?ticket={ticket}
 | 参数 | 说明 |
 |------|------|
 | 路径 `{hostId}` | 已在 MIS 注册的宿主 ID（与 `agent_external_host.host_id` 一致）；推荐放路径，避免部分 OA 不支持配置 URL 自带 `?` |
-| `ticket` | 外部签发的一次性票据（query）；**不要**把长期 token / 密码放进 URL |
+| `ticket` | embed CIP 一次性票据；**不要**与 `/sso` 的 `tokenId` 混用 |
 
+管理台整页（可切 APP）：`{MIS_WEB}/sso/{hostId}?tokenId=` 或 `?BABAIBAN_TOKEN=` → `POST /api/v1/embed/identity/ticket-login`（babaiban，配置 `sso-hosts`）。  
 兼容旧链：`/embed/chat?hostId={hostId}&ticket={ticket}` 仍可读。
 
 2. **验票接口**（供 MIS 服务端调用），契约见 §4。

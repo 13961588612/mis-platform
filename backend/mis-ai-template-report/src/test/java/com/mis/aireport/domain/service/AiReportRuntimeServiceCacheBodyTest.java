@@ -1,5 +1,6 @@
 package com.mis.aireport.domain.service;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -25,6 +26,28 @@ class AiReportRuntimeServiceCacheBodyTest {
                 **结论：** 本月主营销售 **528.80 万元**，较上一月下降。
                 """;
         assertFalse(AiReportRuntimeService.isNonReportCacheBody(ok));
+    }
+
+    @Test
+    void stripsSkillLoadPreambleAndAcceptsReport() {
+        String mixed = """
+                I'll load the diary report skill first.
+
+                ## 宜兴城中店 · 2026-11-29 · 经营数据综合分析（日报）
+
+                **结论：** 当日主营销售 16.10 万元。
+                """;
+        assertEquals("""
+                ## 宜兴城中店 · 2026-11-29 · 经营数据综合分析（日报）
+
+                **结论：** 当日主营销售 16.10 万元。""", AiReportRuntimeService.stripReportPreamble(mixed));
+        assertFalse(AiReportRuntimeService.isNonReportCacheBody(mixed));
+    }
+
+    @Test
+    void stripsPreambleOnlyToEmpty() {
+        assertEquals("", AiReportRuntimeService.stripReportPreamble(
+                "I'll load the diary report skill first."));
     }
 
     @Test

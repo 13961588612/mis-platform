@@ -49,6 +49,8 @@ import { useAttachmentComposer } from '@/lib/chat/useAttachmentComposer';
 import { appendTranscript } from '@/lib/chat/speech-transcribe';
 import { useVoiceInput } from '@/lib/chat/use-voice-input';
 import { AttachmentChips } from '@/components/chat/AttachmentChips';
+import { BubbleHoverToolbar } from '@/components/chat/bubble-hover-toolbar';
+import { ASSISTANT_BUBBLE_CLASS, USER_BUBBLE_CLASS } from '@/components/chat/chat-bubble-theme';
 import { AttachmentList } from '@/components/chat/AttachmentList';
 import { AssistantAvatar, UserAvatar } from '@/components/chat/CopilotAvatars';
 import { CopilotCurrentUser, useCopilotUserLabel } from '@/components/chat/CopilotCurrentUser';
@@ -57,7 +59,10 @@ import { DispatchTraceHint } from '@/components/chat/DispatchTraceHint';
 import { ToolStepsBar } from '@/components/chat/ToolStepsBar';
 import { ReportCatalogBar } from '@/components/chat/report/report-catalog-bar';
 import { ReportParamCardBubble } from '@/components/chat/report/report-param-card-bubble';
-import { isNonReportCacheBody } from '@/components/chat/report/is-report-cache-body';
+import {
+  pickReportCacheBody,
+  stripReportPreamble,
+} from '@/components/chat/report/is-report-cache-body';
 import { parseReportSubmitDisplay } from '@/components/chat/report/build-report-submit-text';
 import { ReportSubmitUserBody } from '@/components/chat/report/report-submit-user-body';
 import { SurfaceRenderer, surfaceHasVisibleContent } from '@/lib/a2ui/SurfaceRenderer';
@@ -163,7 +168,7 @@ function SessionSidebar({
   // 已折叠：渲染细条 + 展开按钮
   if (collapsed) {
     return (
-      <div className="flex w-12 shrink-0 flex-col items-center gap-2 border-r bg-muted/30 py-2">
+      <div className="flex w-12 shrink-0 flex-col items-center gap-2 border-r border-border bg-card py-2">
         <Button
           type="button"
           size="icon"
@@ -179,7 +184,7 @@ function SessionSidebar({
   }
 
   return (
-    <div className="flex w-[280px] shrink-0 flex-col border-r bg-muted/30">
+    <div className="flex w-[280px] shrink-0 flex-col border-r border-border bg-card">
       <div className="flex shrink-0 items-center gap-2 border-b px-3 py-2.5">
         <span className="text-sm font-semibold">会话</span>
         <span className="ml-auto flex items-center gap-1">
@@ -233,10 +238,8 @@ function SessionSidebar({
                     type="button"
                     onClick={() => onSelectSession(s)}
                     className={cn(
-                      'w-full rounded-md border px-2.5 py-2 text-left text-xs transition-colors',
-                      active
-                        ? 'border-primary/40 bg-primary/5'
-                        : 'border-transparent hover:bg-background',
+                      'w-full rounded-md px-2.5 py-2 text-left text-xs transition-colors',
+                      active ? 'bg-muted' : 'hover:bg-muted/60',
                     )}
                   >
                     <div className="truncate font-medium text-foreground">
@@ -505,7 +508,7 @@ export function CopilotPanel({
     <A2uiProvider dispatchAction={chat.dispatchA2uiAction}>
       <div
         className={cn(
-          'relative flex h-full min-h-0',
+          'relative flex h-full min-h-0 bg-card text-card-foreground',
           expanded ? 'flex-row' : 'flex-col',
           dragOver && 'ring-2 ring-primary/60',
         )}
@@ -667,19 +670,34 @@ export function CopilotPanel({
                               message={msg}
                               onAgentRun={async ({ message: runText, metadata }) => {
                                 stickToBottomRef.current = true;
+                                const idsBefore = new Set(
+                                  useChatStore.getState().messages.map((m) => m.id),
+                                );
                                 chat.sendMessage(runText, undefined, metadata, {
                                   skipUserBubble: true,
                                 });
-                                // 等本轮生成结束，取最新助手气泡正文供缓存回写
+                                const pickThisRound = (): string | undefined => {
+                                  const contents = useChatStore
+                                    .getState()
+                                    .messages.filter(
+                                      (m) =>
+                                        m.role === 'assistant' &&
+                                        !m.reportParamCard &&
+                                        !idsBefore.has(m.id),
+                                    )
+                                    .map((m) => m.content);
+                                  return pickReportCacheBody(contents);
+                                };
+                                // 等本轮生成结束；只回写本轮新助手气泡，禁止扫到上一轮「来自缓存」。
+                                const waitUntil = Date.now() + 15 * 60 * 1000;
                                 await new Promise<void>((resolve) => {
-                                  const started = Date.now();
                                   const tick = () => {
                                     const st = useChatStore.getState();
                                     if (!st.isGenerating) {
                                       resolve();
                                       return;
                                     }
-                                    if (Date.now() - started > 15 * 60 * 1000) {
+                                    if (Date.now() > waitUntil) {
                                       resolve();
                                       return;
                                     }
@@ -687,15 +705,14 @@ export function CopilotPanel({
                                   };
                                   window.setTimeout(tick, 600);
                                 });
-                                const msgs = useChatStore.getState().messages;
-                                for (let i = msgs.length - 1; i >= 0; i -= 1) {
-                                  const m = msgs[i];
-                                  const body = m.content?.trim() || '';
-                                  if (m.role === 'assistant' && body && !isNonReportCacheBody(body)) {
-                                    return body;
-                                  }
+                                let body = pickThisRound();
+                                // done 后仍可能有一两帧正文；再等最多 2s。
+                                const lateUntil = Date.now() + 2000;
+                                while (!body && Date.now() < lateUntil) {
+                                  await new Promise((r) => window.setTimeout(r, 200));
+                                  body = pickThisRound();
                                 }
-                                return undefined;
+                                return body;
                               }}
                             />
                           );
@@ -734,7 +751,12 @@ export function CopilotPanel({
                       {showOrphanThinking ? (
                         <div className="flex items-start gap-3 py-1">
                           <AssistantAvatar className="mt-0.5 h-8 w-8" />
-                          <div className="max-w-[85%] space-y-1.5 rounded-2xl border bg-card px-3.5 py-2.5 text-xs text-muted-foreground shadow-sm">
+                          <div
+                            className={cn(
+                              'max-w-[85%] space-y-1.5 rounded-2xl px-3.5 py-2.5 text-xs text-muted-foreground',
+                              ASSISTANT_BUBBLE_CLASS,
+                            )}
+                          >
                             <div className="flex items-center gap-2">
                               <Loader2 className="h-3.5 w-3.5 animate-spin" />
                               正在思考…
@@ -766,7 +788,7 @@ export function CopilotPanel({
           >
             <div
               className={cn(
-                'w-full rounded-2xl border border-border/70 bg-white p-3 text-foreground shadow-sm',
+                'w-full rounded-2xl border border-border bg-card p-3 text-foreground shadow-sm',
                 expanded && 'w-[60%] min-w-[min(100%,32rem)]',
               )}
             >
@@ -944,6 +966,8 @@ function ChatBubble({
       : [];
   const sources = mergeKbSources(contentSplit.sources, surfaceSources);
   const body = contentSplit.body;
+  const displayBody = isUser || message.role === 'tool' ? body : stripReportPreamble(body);
+  const displayHasText = displayBody.trim().length > 0;
   const reportSubmitDisplay = isUser
     ? (message.reportSubmitDisplay ?? parseReportSubmitDisplay(rawContent))
     : null;
@@ -993,7 +1017,7 @@ function ChatBubble({
   const showThinkingPlaceholder =
     !isUser &&
     isStreaming &&
-    body.trim().length === 0 &&
+    !displayHasText &&
     !hasEffectiveSurface &&
     sources.length === 0;
 
@@ -1003,25 +1027,34 @@ function ChatBubble({
           rawContent !== '（附件）' &&
           !(message.attachments?.length && rawContent.startsWith('（用户发送了附件）')),
       )
-    : body.trim().length > 0 || showThinkingPlaceholder || hasEffectiveSurface;
+    : displayHasText || showThinkingPlaceholder || hasEffectiveSurface;
 
   const showEmptyDeliveredHint =
     !isUser &&
     !isStreaming &&
-    body.trim().length === 0 &&
+    !displayHasText &&
     !hasEffectiveSurface &&
     sources.length === 0 &&
     message.status === 'delivered';
 
+  const copyText = isUser
+    ? reportSubmitDisplay
+      ? [reportSubmitDisplay.summary, reportSubmitDisplay.detail].filter(Boolean).join('\n')
+      : rawContent
+    : displayBody;
+
   const bubble = (
     <div
       className={cn(
-        'rounded-2xl px-3.5 py-2.5 text-sm',
-        // 含 A2UI/Surface 时占满行宽，避免 data-table 在 85% 气泡内被压扁
+        'flex flex-col',
         isUser || !hasSurfaceSlot ? 'max-w-[85%]' : 'min-w-0 w-full max-w-full',
-        isUser
-          ? 'bg-primary text-primary-foreground'
-          : 'border bg-card text-foreground shadow-sm',
+        isUser ? 'items-end' : 'items-start',
+      )}
+    >
+    <div
+      className={cn(
+        'rounded-2xl px-3.5 py-2.5 text-sm',
+        isUser ? cn('w-fit max-w-full', USER_BUBBLE_CLASS) : cn('w-full', ASSISTANT_BUBBLE_CLASS),
         message.status === 'error' && 'border-destructive/50 text-destructive',
       )}
     >
@@ -1034,17 +1067,17 @@ function ChatBubble({
                 detail={reportSubmitDisplay.detail}
               />
             ) : (
-              <p className="whitespace-pre-wrap break-words text-primary-foreground">
+              <p className="whitespace-pre-wrap break-words">
                 {rawContent}
               </p>
             )
           ) : message.attachments && message.attachments.length > 0 ? null : (
-            <p className="text-xs text-primary-foreground/70">（无文本）</p>
+            <p className="text-xs text-white/70">（无文本）</p>
           )
         ) : showBody || showEmptyDeliveredHint || turnProgress ? (
           <div className="space-y-1.5">
-            {body.trim().length > 0 ? (
-              <MarkdownView content={body} className="prose prose-sm max-w-none dark:prose-invert" />
+            {displayHasText ? (
+              <MarkdownView content={displayBody} className="prose prose-sm max-w-none dark:prose-invert" />
             ) : showEmptyDeliveredHint ? (
               <p className="text-xs text-muted-foreground">
                 未收到有效回复（界面为空或无文字），可重试提问
@@ -1055,7 +1088,7 @@ function ChatBubble({
                 <span>正在思考…</span>
               </div>
             ) : null}
-            {isStreaming && body.trim().length > 0 ? (
+            {isStreaming && displayHasText ? (
               <span className="inline-block h-4 w-1.5 animate-pulse rounded-sm bg-foreground/40 align-middle" />
             ) : null}
             {/* 步骤条必须在「正在思考」同一气泡内、文字下方 */}
@@ -1082,7 +1115,7 @@ function ChatBubble({
         ) : null}
 
         {!isUser && message.surfaceId && (surfaceVisible || surfacePending) ? (
-          <div className={cn(body.trim().length > 0 || showThinkingPlaceholder ? 'mt-2' : undefined)}>
+          <div className={cn(displayHasText || showThinkingPlaceholder ? 'mt-2' : undefined)}>
             <SurfaceRenderer surfaceId={message.surfaceId} />
           </div>
         ) : null}
@@ -1103,11 +1136,13 @@ function ChatBubble({
         ) : null}
       </KbSourceHostProvider>
     </div>
+    <BubbleHoverToolbar text={copyText} align={isUser ? 'right' : 'left'} />
+    </div>
   );
 
   if (isUser) {
     return (
-      <div className="flex items-start justify-end gap-3 py-1">
+      <div className="group flex items-start justify-end gap-3 py-1">
         {bubble}
         <UserAvatar name={userLabel} className="mt-0.5 h-8 w-8" />
       </div>
@@ -1115,7 +1150,7 @@ function ChatBubble({
   }
 
   return (
-    <div className="flex items-start gap-3 py-1">
+    <div className="group flex items-start gap-3 py-1">
       <AssistantAvatar className="mt-0.5 h-8 w-8" />
       {bubble}
     </div>

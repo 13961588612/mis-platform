@@ -74,6 +74,9 @@ public class GatewaySecurityProperties {
         list.add("POST:/api/v1/auth/login");
         list.add("POST:/api/v1/auth/refresh");
         list.add("GET:/api/v1/auth/captcha");
+        list.add("POST:/api/v1/embed/identity/exchange");
+        list.add("POST:/api/v1/embed/identity/ticket-exchange");
+        list.add("POST:/api/v1/embed/identity/ticket-login");
         list.add("GET:/actuator/**");
         list.add("GET:/v3/api-docs/**");
         return list;

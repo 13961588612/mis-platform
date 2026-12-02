@@ -81,7 +81,7 @@ class EmbedIdentityServiceTest {
     void setUp() throws Exception {
         service = new EmbedIdentityService(
                 properties, mapper, iamWebClient, skillPermissionChecker,
-                tokenVerifier, rateLimiter, jwtIssuerProvider, seeyonTicketClient);
+                tokenVerifier, rateLimiter, jwtIssuerProvider, seeyonTicketClient, null);
         lenient().when(properties.getSalt()).thenReturn("test-salt");
         lenient().when(properties.isPhoneMatchEnabled()).thenReturn(true);
         lenient().when(jwtIssuerProvider.getIfAvailable()).thenReturn(jwtIssuer);

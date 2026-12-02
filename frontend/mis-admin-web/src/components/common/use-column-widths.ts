@@ -20,11 +20,17 @@ export interface ResizableColumn {
   label: string;
   /** 操作列等：不允许拖拽改宽，并作为剩余宽度的吸收列 */
   locked?: boolean;
+  /** 未拖过、未记忆时的默认像素宽；缺省 {@link DEFAULT_COL_WIDTH} */
+  defaultWidth?: number;
 }
 
 const DEFAULT_COL_WIDTH = 160;
 const MIN_COL_WIDTH = 64;
 const MAX_COL_WIDTH = 480;
+
+function defaultWidthOf(col: ResizableColumn | undefined): number {
+  return col?.defaultWidth ?? DEFAULT_COL_WIDTH;
+}
 /** 吸收列（操作列）的最小宽，防止被数据列挤没 */
 const MIN_FLEX_COL_WIDTH = 120;
 
@@ -108,11 +114,11 @@ export function useColumnWidths(baseColumns: ResizableColumn[], storageKey: stri
       if (c.key === flex) return;
       const el = thList.item(i) as HTMLElement | null;
       if (!el) {
-        next[c.key] = widthsRef.current[c.key] ?? DEFAULT_COL_WIDTH;
+        next[c.key] = widthsRef.current[c.key] ?? defaultWidthOf(c);
         return;
       }
       const w = el.getBoundingClientRect().width;
-      next[c.key] = w > 0 ? Math.round(w) : (widthsRef.current[c.key] ?? DEFAULT_COL_WIDTH);
+      next[c.key] = w > 0 ? Math.round(w) : (widthsRef.current[c.key] ?? defaultWidthOf(c));
     });
     return next;
   }, []);
@@ -129,7 +135,8 @@ export function useColumnWidths(baseColumns: ResizableColumn[], storageKey: stri
       const frozen = table ? freezeDataColumns(table) : { ...widthsRef.current };
       delete frozen[flexKeyRef.current];
 
-      const startW = frozen[key] ?? DEFAULT_COL_WIDTH;
+      const startW =
+        frozen[key] ?? defaultWidthOf(columnsRef.current.find((c) => c.key === key));
 
       flushSync(() => {
         widthsRef.current = frozen;
@@ -152,16 +159,17 @@ export function useColumnWidths(baseColumns: ResizableColumn[], storageKey: stri
   const widthOf = useCallback(
     (key: string): number | undefined => {
       if (key === flexKey) return undefined;
-      return widths[key] ?? DEFAULT_COL_WIDTH;
+      const col = baseColumns.find((c) => c.key === key);
+      return widths[key] ?? defaultWidthOf(col);
     },
-    [widths, flexKey],
+    [widths, flexKey, baseColumns],
   );
 
   const dataSum = useMemo(() => {
     let s = 0;
     for (const c of baseColumns) {
       if (c.key === flexKey) continue;
-      s += widths[c.key] ?? DEFAULT_COL_WIDTH;
+      s += widths[c.key] ?? defaultWidthOf(c);
     }
     return s;
   }, [baseColumns, flexKey, widths]);

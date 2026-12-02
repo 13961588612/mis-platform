@@ -1,7 +1,7 @@
 # MIS 整站子路径 `/mis`（阶段规划）
 
-> 状态：阶段1（内网 `/mis`）已通；阶段2（外网 `/ai-askdata-client`）配置与鉴权已就绪，待边缘落地  
-> 相关部署：[mis-admin-web-deploy.md](mis-admin-web-deploy.md)；S2：`deploy/nginx/mis-admin-web.conf`；边缘：`deploy/nginx/mis-edge-ai-askdata-client.conf`
+> 状态：阶段1（内网 `/mis`）已通；阶段2（外网 `/ai-askdata-client`）配置与鉴权已就绪，待边缘落地；OA 跳板 `/display-helper-client` 已纳入前缀白名单  
+> 相关部署：[mis-admin-web-deploy.md](mis-admin-web-deploy.md)；S2：`deploy/nginx/mis-admin-web.conf`；外网边缘：`deploy/nginx/mis-edge-ai-askdata-client.conf`；OA 10081：`deploy/nginx/mis-edge-display-helper-client.conf`
 
 ## 1. 约束与目标
 
@@ -10,6 +10,7 @@
 | 原因 | 公司边缘 **不能** 占用站点根 `/api`、`/ws`（与其它系统冲突） |
 | 阶段1 内网入口 | `http://10.254.26.34/mis/` |
 | 阶段2 外网入口 | `https://ssl.springland.com.cn/ai-askdata-client/`（前缀 **不是** `/mis`） |
+| OA 跳板入口 | `http://10.254.8.173:10081/display-helper-client/`（地址栏 **不得** 301 到 `/mis/`） |
 | 后端 context-path | **不改**。Gateway `/api`、ai-gateway `/ws`、Nest/spm/recon 内部路径保持原样；由 **S2 Nginx** 剥浏览器前缀 |
 
 浏览器侧 MIS 流量必须落在公共前缀下（阶段1 为 `/mis/**`）。
@@ -24,7 +25,7 @@
 | recon 静态 | `/mis/recon/` | `/ai-askdata-client/recon/` | `/usr/local/app/recon` |
 | spm 静态 | `/mis/spm/` | `/ai-askdata-client/spm/` | `/usr/local/app/spm-admin-web` |
 | imap 静态 | `/mis/imap/` | `/ai-askdata-client/imap/` | 现网 imap 静态目录 |
-| 嵌入页 | `/mis/embed/...` | 同前缀下 `/embed/...` | `embed.html` |
+| 嵌入页 | `/mis/embed/...` | 同前缀下 `/embed/...` | `embed.html`（旧根路径 `/embed/**` 同样落到该文件） |
 
 ```text
 浏览器 ──/mis/**──► S2 Nginx ──rewrite 去 /mis──► Gateway/ai-gateway/静态
@@ -76,8 +77,8 @@
 
 | 层 | 动作 |
 |----|------|
-| 公司边缘 | 并入 `deploy/nginx/mis-edge-ai-askdata-client.conf`：`/ai-askdata-client/` → `http://10.254.26.34/mis/`；**同时**反代 `/mis/`（兼容 Vite/微前端绝对资源） |
-| 边缘头 | `X-Forwarded-Proto: https`；`X-Forwarded-Prefix: /ai-askdata-client` |
+| 公司边缘 | 并入 `deploy/nginx/mis-edge-ai-askdata-client.conf`：正式入口 `/mis/` → S2 `/mis/`；SSE `/mis/api/events`、WS `/mis/ws` 须拆开（勿在通用 location 写死 `Connection "upgrade"`） |
+| 边缘头 | `X-Forwarded-Proto: https`；入口 `/mis` 时 `X-Forwarded-Prefix: /mis` |
 | S2 | 已透传 `X-Forwarded-Prefix` → Gateway → mis-auth（见 `mis-admin-web.conf`） |
 | mis-auth | Cookie Path：有合法 Prefix 用 Prefix，否则 Nacos `mis.auth.cookie.path=/mis` |
 | 壳 | **不必**按外网前缀重打；`getAppBase()` 按 pathname 识别 `/ai-askdata-client` |
@@ -96,6 +97,19 @@
 - **禁止** 边缘为 MIS 占用站点根 `/api`、`/ws`  
 - 外网与内网是不同 Host，Cookie 互不影响；勿把外网 Cookie Path 配成 `/mis`（浏览器不会带给 `/ai-askdata-client/api`）
 
+### 5.4 OA 跳板（8.173:10081，入口必须停在 `/display-helper-client/`）
+
+门户书签不能跳到 `/mis/`。做法与阶段2 相同：入口前缀反代到 S2 `/mis/`，同时挂 `/mis/` 兼容 Vite 绝对资源。
+
+| 层 | 动作 |
+|----|------|
+| 8.173 的 10081 | 并入 `deploy/nginx/mis-edge-display-helper-client.conf` |
+| 边缘头 | `X-Forwarded-Proto: $scheme`（本端口是 HTTP，**不能**写死 https）；`X-Forwarded-Prefix: /display-helper-client`；`Host: $http_host`（保留 :10081） |
+| 壳 / recon | `getAppBase()` / `getPlatformBase()` 已识别 `/display-helper-client`；**须重建并同步 dist**，现网旧包仍会白屏 |
+| mis-auth | `normalizePublicPrefix` 白名单含 `/display-helper-client`；**须先发版**，否则 Cookie Path 回落到 `/mis`，刷新 token 失败 |
+
+验收：`http://10.254.8.173:10081/display-helper-client/` 地址栏不变；Network 为 `/display-helper-client/api`、`/display-helper-client/ws`，静态可走 `/mis/assets`；Refresh Cookie `Path=/display-helper-client`。
+
 ## 6. 常见误区
 
 | 现象 | 原因 |
@@ -109,6 +123,10 @@
 | `/mis/imap/maps/.../edit` 等深链 **404** | Nginx 未做 SPA fallback；须 rewrite 到内部 `/imap/` + named `@xxx_spa` |
 | `/mis/spm/` 或 `/mis/recon/` **500** | 静态未部署或路径不对。spm 目录为 **`/usr/local/app/spm-admin-web`**（须有 `index.html`）；缺文件时旧 `try_files` 自引用会 500，现用 `@spm_spa` |
 | 以为要改 Nest/spm-service | 不需要；只改前端 + Nginx |
+| `8.173:10081/display-helper-client/` 白屏 | 壳未重建（`getAppBase` 不认该前缀会回落到 `/mis`）；或 nginx 仍写 `X-Forwarded-Prefix /ai-askdata-client` / `Proto https` |
+| `/mis/embed/...` **404** | 旧 `try_files … /embed.html` 会跳出 `/mis/embed` location；应 rewrite 到 `/mis/embed.html`。旧 `/embed/**` 同样落到 `embed.html` |
+| `/api/v1/agent-ops/**` **404** | 原生 `fetch('/api/v1/...')` 未加站点前缀；须 `joinAppPath` / `apiV1Base()` 后重建壳 |
+| embed 能发出、后台已结束、页面无回复 | ssl 边缘常把 SSE 挂起（Network 能看到 `data:` 但 JS `fetch` 收不到头）。前端已在 `/mis/ws/chat` 收回复。另：`coordinator__decide` 闲聊若只下发 tool.step + done、无 `stream`，气泡仍空（网关勿把该工具送进 TOOL_CALL 栈）。 |
 
 ## 7. 相关路径
 
@@ -117,5 +135,6 @@
 | `frontend/mis-admin-web/src/lib/app-base.ts` | 壳公共前缀 |
 | `frontend/mis-admin-web/.env.production.example` | 生产构建变量模板 |
 | `deploy/nginx/mis-admin-web.conf` | S2 Nginx |
+| `deploy/nginx/mis-edge-display-helper-client.conf` | OA 8.173:10081 入口片段 |
 | `recon/recon-admin-web/.env.production.example` | recon `VITE_BASE` |
 | [imap-micro-app-integration.md](imap-micro-app-integration.md) | imap 对接与排障（API 现为 `/mis/api/v1/imap/**`） |

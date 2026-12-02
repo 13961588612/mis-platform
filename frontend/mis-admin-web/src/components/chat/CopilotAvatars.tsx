@@ -17,7 +17,7 @@ export function AssistantAvatar({
   return (
     <div
       className={cn(
-        'h-9 w-9 shrink-0 overflow-hidden rounded-full bg-background shadow-sm ring-2 ring-background',
+        'h-9 w-9 shrink-0 overflow-hidden rounded-full bg-muted shadow-sm ring-2 ring-card',
         className,
       )}
       role="img"
@@ -51,7 +51,7 @@ export function UserAvatar({
   return (
     <div
       className={cn(
-        'flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded-full bg-primary text-sm font-semibold text-primary-foreground shadow-sm ring-2 ring-background',
+        'flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded-full bg-primary text-sm font-semibold text-primary-foreground shadow-sm ring-2 ring-card',
         className,
       )}
       role="img"

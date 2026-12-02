@@ -50,6 +50,7 @@ embed ──WS/SSE Bearer misJwt──► Gateway（agentId=mis-copilot）
   id="mis-copilot"
   src="https://mis.example.com/embed/embed-demo/chat"
   sandbox="allow-scripts allow-same-origin allow-forms"
+  allow="microphone"
   style="width:420px;height:640px;border:0"
   title="MIS Copilot"
 ></iframe>
@@ -59,11 +60,13 @@ embed ──WS/SSE Bearer misJwt──► Gateway（agentId=mis-copilot）
 |------|------|
 | 路径 `{hostId}` | 已注册宿主 ID（与 `agent_external_host.host_id` 一致）；推荐 `/embed/{hostId}/chat` |
 | `writeMode` | 缺省 `bridge`；`direct` 为备选（需 CORS，不推荐首接）；可用 query |
+| `attachment` / `attach` | 附件按钮；缺省显示。`0` / `false` / `off` / `no` 隐藏 |
+| `voice` / `mic` | 语音按钮；缺省显示。取值同上 |
 | `:sessionId` | 可选路径 `/embed/{hostId}/chat/:sessionId` 续接指定会话 |
 
 兼容旧链：`/embed/chat?hostId=`。
 
-**sandbox**：不要开 `allow-top-navigation`。
+**sandbox**：不要开 `allow-top-navigation`。语音按钮需同时设 `allow="microphone"`，否则 iframe 内无法取麦。
 
 本地联调可打开（Vite 开发服务器需已启动）：
 

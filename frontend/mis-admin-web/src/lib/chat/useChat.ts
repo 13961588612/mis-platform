@@ -1,8 +1,8 @@
 /**
  * useChat — chat-core 对话 hook（T06' 迁入 mis-admin-web）。
  *
- * <p>自研会话管理层：SSE 接收（@microsoft/fetch-event-source）+ WebSocket 发送
- * （Gateway /ws/chat）+ zustand 状态（chat-store）。按最终事件协议处理流式事件：
+ * <p>自研会话管理层：WebSocket 收发（Gateway /ws/chat）+ SSE 回退
+ * （@microsoft/fetch-event-source）+ zustand 状态（chat-store）。按最终事件协议处理流式事件：
  * - `stream`（TEXT_MESSAGE_CHUNK）→ 追加到当前 assistant 消息
  * - `a2ui_surface`（ACTIVITY_SNAPSHOT）→ 交给 MessageProcessor 更新 SurfaceStore
  * - `dispatch.trace` → 写入 store 供调度提示渲染
@@ -160,6 +160,38 @@ export interface UseChatOptions {
   autoConnect?: boolean;
   /** 是否启用 A2UI 对话通道（默认取 A2UI_CHAT_OPT_IN_DEFAULT；false 回退旧 text 通道）。 */
   a2uiEnabled?: boolean;
+}
+
+/** Coordinator 决策工具：闲聊/澄清/拒答正文在 tool.result.output 里，不经 stream 帧。 */
+const COORDINATOR_DECIDE_TOOL = 'coordinator__decide';
+
+/**
+ * 从 coordinator__decide 的 tool.step result 抽出应对用户展示的短文。
+ * 网关若仍走 TOOL_CALL_*，随后 text.delta 会被中间件吞掉，这里兜底写入气泡。
+ */
+function extractCoordinatorDecideText(
+  result: Record<string, unknown> | undefined,
+): string | undefined {
+  if (!result) return undefined;
+  const output = result.output;
+  let parsed: Record<string, unknown> | undefined;
+  if (typeof output === 'string' && output.trim().length > 0) {
+    try {
+      const v = JSON.parse(output) as unknown;
+      if (v != null && typeof v === 'object' && !Array.isArray(v)) {
+        parsed = v as Record<string, unknown>;
+      }
+    } catch {
+      return undefined;
+    }
+  } else if (output != null && typeof output === 'object' && !Array.isArray(output)) {
+    parsed = output as Record<string, unknown>;
+  }
+  if (!parsed) return undefined;
+  const action = String(parsed.action ?? '').trim().toLowerCase();
+  if (action !== 'chitchat' && action !== 'clarify' && action !== 'refuse') return undefined;
+  const message = typeof parsed.message === 'string' ? parsed.message.trim() : '';
+  return message.length > 0 ? message : undefined;
 }
 
 /** 将 tool.step / 旧协议工具事件写入 toolSteps（按 toolCallId 或同名 running 合并）。 */
@@ -503,6 +535,21 @@ export function useChat(options?: UseChatOptions): UseChatReturn {
           }
           scratchpadClearedRef.current = true;
         }
+        // 闲聊/澄清/拒答：网关未下发 stream 时，把 decide.message 写入当前助手气泡。
+        if (
+          event.phase === 'result' &&
+          toolName === COORDINATOR_DECIDE_TOOL &&
+          shouldAcceptStreamFrame(store)
+        ) {
+          const decideText = extractCoordinatorDecideText(event.result);
+          if (decideText) {
+            const targetId = resolveAssistantTargetId(store, streamingMessageIdRef, sid);
+            const existing = store.messages.find((m) => m.id === targetId);
+            if (existing && !(existing.content ?? '').trim()) {
+              store.updateMessage(targetId, { content: decideText, status: 'streaming' });
+            }
+          }
+        }
         break;
       }
 
@@ -839,7 +886,7 @@ export function useChat(options?: UseChatOptions): UseChatReturn {
       (sessionIdRef.current ?? useChatStore.getState().sessionId) !== requestedSid;
     try {
       const res = await fetch(
-        `/api/v1/agent-ops/sessions/${encodeURIComponent(requestedSid)}/messages?page=1&page_size=200`,
+        `${joinAppPath('/api/v1/agent-ops/sessions')}/${encodeURIComponent(requestedSid)}/messages?page=1&page_size=200`,
         {
           headers: {
             Authorization: tokenRef.current ? `Bearer ${tokenRef.current}` : '',
@@ -1058,10 +1105,12 @@ export function useChat(options?: UseChatOptions): UseChatReturn {
       store.cancelActiveReportCard();
 
       // 同步防重：生成中 / 锁未释放 / 短时内同文（含刚答完又误触同题）
+      // 模板报告「重新生成」任务文案与上次相同，必须放行，否则会静默不发、缓存被旧正文回写。
       if (store.isGenerating || sendLockRef.current) return;
       const now = Date.now();
       const last = lastSentTextRef.current;
-      if (last && last.text === text && now - last.at < 5_000) return;
+      const isReportRun = metadataExtra?.ai_report_run != null;
+      if (!isReportRun && last && last.text === text && now - last.at < 5_000) return;
       sendLockRef.current = true;
       lastSentTextRef.current = { text, at: now };
 
@@ -1266,11 +1315,18 @@ export function useChat(options?: UseChatOptions): UseChatReturn {
         sessionId: sid,
         token: fresh,
         getToken: () => useAuthStore.getState().accessToken,
+        onEvent: (event) => handleEventRef.current(event),
         onBeforeReconnect: async () => {
           const t = await ensureTokenFresh();
           return Boolean(t);
         },
         onStateChange: (state) => {
+          // WS 已通：关掉 SSE，避免双通道重复；ssl 边缘上 SSE 本身到不了 JS。
+          if (state === 'connected') {
+            sse?.abort();
+            sse = null;
+            sseRef.current = null;
+          }
           if (state === 'connected' || state === 'reconnecting' || state === 'error') {
             useChatStore.getState().setConnectionState(state);
           }
@@ -1324,7 +1380,7 @@ export function useChat(options?: UseChatOptions): UseChatReturn {
     void (async () => {
       const fresh = await ensureTokenFresh();
       if (!fresh || sessionIdRef.current !== sid) return;
-      const sse = subscribeChatStream({
+      let sse: ChatSseController | null = subscribeChatStream({
         sessionId: sid,
         token: fresh,
         getToken: () => useAuthStore.getState().accessToken,
@@ -1341,11 +1397,17 @@ export function useChat(options?: UseChatOptions): UseChatReturn {
         sessionId: sid,
         token: fresh,
         getToken: () => useAuthStore.getState().accessToken,
+        onEvent: (event) => handleEventRef.current(event),
         onBeforeReconnect: async () => {
           const t = await ensureTokenFresh();
           return Boolean(t);
         },
         onStateChange: (state) => {
+          if (state === 'connected') {
+            sse?.abort();
+            sse = null;
+            sseRef.current = null;
+          }
           if (state === 'connected' || state === 'reconnecting' || state === 'error') {
             useChatStore.getState().setConnectionState(state);
           }

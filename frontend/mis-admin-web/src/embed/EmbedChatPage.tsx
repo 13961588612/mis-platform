@@ -66,7 +66,7 @@ export function EmbedChatPage() {
   }, [hostId]);
 
   return (
-    <div className="flex h-screen w-full flex-col bg-background text-foreground">
+    <div className="flex h-screen w-full flex-col bg-card text-card-foreground">
       <EmbedAuthBridge />
       {authState === 'authenticated' && sessionId ? (
         <EmbedChatView

@@ -38,6 +38,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.regex.Pattern;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
@@ -240,6 +241,12 @@ public class AiReportRuntimeService {
         String paramsHash = paramsHasher.hash(normalized);
         boolean useWf = def.getUseAiWorkflow() != null && def.getUseAiWorkflow() == 1;
 
+        // 默认工作流成文在会话结束后才 POST /results。若只跳过读取、不失效旧行，
+        // 回写失败或误写旧稿时，下次不勾「重新生成」仍命中第一次缓存。
+        if (regenerate) {
+            expireCache(def.getReportCode(), paramsHash);
+        }
+
         if (!regenerate) {
             AiReportResultCache cached = resultCacheRepository
                     .findByReportCodeAndParamsHash(def.getReportCode(), paramsHash)
@@ -254,7 +261,7 @@ public class AiReportRuntimeService {
                 hit.put("report_code", def.getReportCode());
                 hit.put("title", def.getTitle());
                 hit.put("params", normalized);
-                hit.put("content_md", cached.getContentMd());
+                hit.put("content_md", stripReportPreamble(cached.getContentMd()));
                 hit.put("read_from_cache", true);
                 hit.put("save_to_cache", false);
                 hit.put("cached_at", cached.getCachedAt() != null ? cached.getCachedAt().toString() : null);
@@ -270,7 +277,7 @@ public class AiReportRuntimeService {
                 throw new BusinessException(ResultCode.VALIDATION_ERROR, "报告未配置工作流 key（百炼 APP_ID）");
             }
             String prompt = renderPrompt(def, normalized);
-            String contentMd = bailianAppClient.complete(appId, prompt);
+            String contentMd = stripReportPreamble(bailianAppClient.complete(appId, prompt));
             persistGeneratedContent(def, normalized, paramsHash, userId, contentMd, "aliyun-bailian", null);
             Map<String, Object> hit = new LinkedHashMap<>();
             hit.put("mode", "cached");
@@ -346,8 +353,8 @@ public class AiReportRuntimeService {
         String reportCode = String.valueOf(body.getOrDefault("reportCode", body.getOrDefault("report_code", ""))).trim();
         String token = String.valueOf(body.getOrDefault("cacheWriteToken",
                 body.getOrDefault("cache_write_token", ""))).trim();
-        String contentMd = String.valueOf(body.getOrDefault("contentMd",
-                body.getOrDefault("content_md", ""))).trim();
+        String contentMd = stripReportPreamble(String.valueOf(body.getOrDefault("contentMd",
+                body.getOrDefault("content_md", ""))).trim());
         if (!StringUtils.hasText(reportCode)) {
             throw new BusinessException(ResultCode.VALIDATION_ERROR, "reportCode 不能为空");
         }
@@ -384,6 +391,19 @@ public class AiReportRuntimeService {
         return out;
     }
 
+    /**
+     * 将同键缓存立即过期（不删行，避免与后续 upsert 抢唯一约束）。
+     * 过期后读路径不会命中，直到 POST /results 或百炼路径再次写入。
+     */
+    private void expireCache(String reportCode, String paramsHash) {
+        resultCacheRepository.findByReportCodeAndParamsHash(reportCode, paramsHash).ifPresent(row -> {
+            Instant now = Instant.now();
+            row.setExpiresAt(now.minusSeconds(1));
+            row.setUpdatedAt(now);
+            resultCacheRepository.save(row);
+        });
+    }
+
     private AiReportResultCache persistGeneratedContent(
             AiReportDef def,
             Map<String, Object> normalized,
@@ -403,10 +423,10 @@ public class AiReportRuntimeService {
             row.setReportCode(def.getReportCode());
             row.setParamsHash(paramsHash);
             row.setCreatedBy(userId);
-            row.setCachedAt(now);
         }
+        row.setCachedAt(now);
         row.setParamsJson(new LinkedHashMap<>(normalized));
-        row.setContentMd(contentMd);
+        row.setContentMd(stripReportPreamble(contentMd));
         row.setAgentId(agentId);
         row.setSkillId(skillId);
         row.setExpiresAt(now.plus(ttlHours, ChronoUnit.HOURS));
@@ -453,18 +473,63 @@ public class AiReportRuntimeService {
         return normalized;
     }
 
+    private static final Pattern REPORT_PREAMBLE_LINE = Pattern.compile(
+            "^(i('ll| will| need to) load\\b.*|load the (diary|weekly|monthly) report\\b.*|"
+                    + ".*\\bskill first\\b.*|现加载.*|已为您打开.*参数卡.*|\\[\\[ai\\.report\\.open_card.*)$",
+            Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE);
+
+    /**
+     * 从文首连续剥掉加载技能 / 开卡短句，保留「来自缓存」横幅与成文正文。
+     */
+    static String stripReportPreamble(String contentMd) {
+        if (contentMd == null) {
+            return "";
+        }
+        String t = contentMd.replace("\r\n", "\n");
+        String cacheBanner = "";
+        String trimmed = t.stripLeading();
+        if (trimmed.startsWith("> 来自缓存")) {
+            int start = t.indexOf("> 来自缓存");
+            int nl = t.indexOf('\n', start);
+            if (nl < 0) {
+                return t.trim();
+            }
+            cacheBanner = t.substring(start, nl).stripTrailing();
+            t = t.substring(nl + 1);
+        }
+        String[] lines = t.split("\n", -1);
+        int i = 0;
+        while (i < lines.length) {
+            String line = lines[i];
+            if (line.trim().isEmpty() || REPORT_PREAMBLE_LINE.matcher(line.trim()).matches()) {
+                i++;
+                continue;
+            }
+            break;
+        }
+        StringBuilder restBuf = new StringBuilder();
+        for (int j = i; j < lines.length; j++) {
+            if (restBuf.length() > 0) {
+                restBuf.append('\n');
+            }
+            restBuf.append(lines[j]);
+        }
+        String rest = restBuf.toString().trim();
+        if (!cacheBanner.isEmpty()) {
+            return rest.isEmpty() ? cacheBanner : cacheBanner + "\n\n" + rest;
+        }
+        return rest;
+    }
+
     /**
      * 开卡提示、模拟表、中途思考碎片不得进成文缓存，否则下次 execute 会循环吐同一句话。
-     * 典型脏缓存：「I need to load the weekly report skill…现加载品类销售技能取数。」
+     * 文首「I'll load the skill」开场白先剥离，再判断剩下的是否像报告。
      */
     static boolean isNonReportCacheBody(String contentMd) {
-        String t = contentMd == null ? "" : contentMd.trim();
+        String t = stripReportPreamble(contentMd);
         if (t.startsWith("> 来自缓存")) {
             int nl = t.indexOf('\n');
             t = nl >= 0 ? t.substring(nl + 1).trim() : "";
-        }
-        if (t.length() < 80) {
-            return true;
         }
         if (t.contains("参数卡")
                 || t.contains("模拟执行")
@@ -472,24 +537,14 @@ public class AiReportRuntimeService {
                 || t.contains("[[ai.report.open_card")) {
             return true;
         }
-        // Agent 中途英文/中文思考碎片（未成文就结束并被回写）
-        String lower = t.toLowerCase();
-        if (lower.contains("i need to load")
-                || lower.contains("i'll load")
-                || lower.contains("i will load")
-                || t.contains("现加载")
-                || t.contains("load the weekly report")
-                || t.contains("load the monthly report")
-                || t.contains("load the diary")
-                || t.contains("skill first")) {
-            return true;
-        }
-        // 成文至少应有标题/结论/金额单位之一；纯日历旁白不算报告
         boolean looksLikeReport = t.contains("##")
                 || t.contains("结论")
                 || t.contains("万元")
                 || t.contains("经营数据");
-        return !looksLikeReport;
+        if (looksLikeReport) {
+            return false;
+        }
+        return true;
     }
 
     private String renderPrompt(AiReportDef def, Map<String, Object> params) {

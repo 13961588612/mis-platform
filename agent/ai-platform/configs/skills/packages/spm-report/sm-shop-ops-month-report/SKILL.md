@@ -20,7 +20,8 @@ required_permissions:
 
 独立服务。模板 `SPM-STORE-MONTH-REPORT` 绑本 `skill_id`。  
 **禁止** `skill` 任何其它 `sm-shop-ops-*-report`。日报 → diary-report；周报 → week-report。  
-槽位齐不问。同月多接口 **同一轮并行**。失败/truncated 禁止同参重试。成文后禁止再 MCP。
+槽位齐不问。同月多接口 **同一轮并行**。失败/truncated 禁止同参重试。成文后禁止再 MCP。  
+对用户可见正文**禁止**过程旁白（如 `I'll load the monthly report skill first` / 「正在加载 skill」）；直接从标题成文。
 
 ## 0. 日历闸门（先于一切销售查询）
 

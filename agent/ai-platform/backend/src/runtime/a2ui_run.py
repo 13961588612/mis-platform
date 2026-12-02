@@ -58,6 +58,7 @@ from src.llm.gateway import LLMGateway
 from src.llm.models import LLMMessage, LLMRequest, LLMRole, LLMResponse
 from src.queue.a2ui_outbound import A2uiOutboundPublisher
 from src.runtime.events import A2UI_CATALOG_ID, A2UI_COMPONENTS, AgentEvent, TokenUsage
+from src.runtime.report_preamble import maybe_strip_spm_report_preamble
 from src.runtime.mcp_identity import build_mcp_identity
 from src.runtime.step_timing import (
     FORMFILL_TOOL_PREFIX,
@@ -1863,10 +1864,14 @@ class A2uiRunLoop:
                                         else:
                                             pass_body = raw_out
                                 if pass_body:
-                                    if ms_to_first_text is None:
-                                        ms_to_first_text = elapsed_ms(turn_t0)
-                                    await emit(AgentEvent.text_delta(pass_body))
-                                    assistant_parts.append(pass_body)
+                                    pass_body = maybe_strip_spm_report_preamble(
+                                        decide_worker, pass_body
+                                    )
+                                    if pass_body:
+                                        if ms_to_first_text is None:
+                                            ms_to_first_text = elapsed_ms(turn_t0)
+                                        await emit(AgentEvent.text_delta(pass_body))
+                                        assistant_parts.append(pass_body)
                                 else:
                                     tip = REFUSE_FIXED_MESSAGE
                                     if ms_to_first_text is None:
@@ -1943,11 +1948,15 @@ class A2uiRunLoop:
                         stream_max_chunk_chars=stream_stats.get("max_chunk_chars"),
                         safety_dump="emit",
                     )
-                    if ms_to_first_text is None:
-                        ms_to_first_text = elapsed_ms(turn_t0)
+                    passthrough_text = maybe_strip_spm_report_preamble(
+                        passthrough_worker, passthrough_text
+                    )
                     # 保底整段下发（与 hard_dispatch 同口径；前端去重）
-                    await emit(AgentEvent.text_delta(passthrough_text))
-                    assistant_parts.append(passthrough_text)
+                    if passthrough_text:
+                        if ms_to_first_text is None:
+                            ms_to_first_text = elapsed_ms(turn_t0)
+                        await emit(AgentEvent.text_delta(passthrough_text))
+                        assistant_parts.append(passthrough_text)
                     completed = True
                     break
                 # 本轮有工具调用 → 继续下一轮 LLM（直到无工具调用或达到轮数上限）

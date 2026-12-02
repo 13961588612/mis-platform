@@ -38,7 +38,8 @@ import java.time.Duration;
         SmpProperties.class,
         ReconProperties.class,
         SpmProperties.class,
-        ImapProperties.class
+        ImapProperties.class,
+        AccessProperties.class
 })
 @EnableScheduling
 public class BffConfiguration {

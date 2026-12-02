@@ -55,7 +55,12 @@ sequenceDiagram
 
 上限约 60 秒 / 2MB；MIME：`audio/webm`、`audio/ogg`、`audio/mp4`、`audio/wav`。空文本业务错误，非 500。日志记 userId、时长、模型、成败，不打音频内容。首期不扣 LLM token 配额。
 
-配置：`SPEECH_ASR_MODEL`、`SPEECH_MAX_SECONDS`、`SPEECH_MAX_BYTES`。密钥仍用 `QWEN_API_KEY`。
+配置：`SPEECH_ASR_MODEL`、`SPEECH_MAX_SECONDS`、`SPEECH_MAX_BYTES`。默认复用 `QWEN_API_KEY` / `QWEN_API_ENDPOINT`。
+
+若对话走内网 LiteLLM、但网关**没有**登记 `qwen3-asr-flash`，转写会 400（页面提示「语音转写未开通」）。二选一：
+
+1. 在 LiteLLM 登记 ASR 模型 `qwen3-asr-flash`（推荐，与对话同一出口）；或  
+2. 单独配 `SPEECH_ASR_ENDPOINT` + `SPEECH_ASR_API_KEY` 指向 DashScope `compatible-mode`（百炼 Key，不要填 LiteLLM 虚拟 Key）。
 
 Flyway 追加登记 BFF 路径（`sys_api` 绑 92032）。`deny-unmapped=true`，未登记即 403。
 

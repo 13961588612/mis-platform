@@ -25,6 +25,7 @@
 | 默认密码 | `Mis@123456`；**首次登录强制改密** |
 | 测试账号 | Phase 1 **不预置** |
 | 权限存储 / API 鉴权 | ADR-009/011/012；PDP = **mis-iam**（ADR-008 / ADR-016） |
+| 仅内网 APP | Host 白名单 + BFF `mis.access` 配置驱动（路由/API 前缀）；**不**用 XFF。见 §5.5 |
 
 ## 3. 组织与岗位
 
@@ -111,6 +112,20 @@
 | 规划全文 | [`docs/architecture/msg-log-workflow/19-external-workflow-integration-plan.md`](../architecture/msg-log-workflow/19-external-workflow-integration-plan.md) |
 | 相对 V149 | 演进互斥 CHECK：EXTERNAL 可同时持有蓝图 `workflow_definition_id` 与外部模板字段（追加迁移，不改已发布脚本） |
 
+
+## 5.5 仅内网 APP（2026-12-01，待实现）
+
+| 项 | 决策 |
+|----|------|
+| 仅内网 | `system` / `kb` / `agent` / `iqd` + 既有 `spm` / `imap` |
+| 不限制 | Copilot、embed、门户 `/portal`、工作台 `/task`、登录、OA `/sso`；财务 `finance` 本次不动 |
+| 区判定 | **Host 白名单**（`10.254.26.34`、`localhost`、`127.0.0.1`）；废弃 XFF 最左（可伪造） |
+| 政策源 | 仅 BFF `mis.access`：每 APP `route-prefixes` + `api-prefixes`；全局 `route-allow` |
+| 下发 | `GET /apps` 带 `routePrefixes`；`GET /api/v1/access` 带 `intranet` + `routeAllow` |
+| 三层 | 卡片 `enterable=false` + 路由守卫 + API 40303 |
+| 不做 | 改 ssl nginx、Flyway、把 Copilot 做成 `sys_app` |
+
+**计划全文**：[intranet-only-apps-plan.md](../architecture/intranet-only-apps-plan.md)
 
 ## 6. 待定
 

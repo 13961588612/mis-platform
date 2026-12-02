@@ -199,9 +199,25 @@ GET /apps?kind=subsystem
 
 | 字段 | 说明 |
 |------|------|
-| enterable | host 白名单 + remote/iframe；仅内网 APP 在非内网客户端为 `false` |
+| enterable | host 白名单 + remote/iframe；仅内网 APP 在非内网 Host 为 `false` |
+| intranetOnly | `mis.access.apps.*.intranet-only`；卡片仍展示 |
+| routePrefixes | 该 APP 前端路由前缀，供守卫匹配 |
 | runtime | `host` 同仓路由；`remote` / `iframe` 微前端子应用 |
 | entry | `sys_app.mfe_remote`；https 壳下须配 `https://…`（或相对路径），勿用 `http://IP`（Mixed Content → 加载失败） |
+
+### 2.7.1 访问区
+
+```
+GET /api/v1/access
+```
+
+登录即可（authOnly，sys_api **9010**）。`intranet` 由 `X-Forwarded-Host`（回退 `Host`）是否落在 `mis.access.intranet-hosts` 决定，**不**看 XFF。
+
+```json
+{ "intranet": true, "routeAllow": ["/login", "/portal", "/task", "/embed", "/sso"] }
+```
+
+计划：[intranet-only-apps-plan.md](../architecture/intranet-only-apps-plan.md)
 
 ## 3. 菜单模块 `/menus`
 

@@ -29,8 +29,9 @@
 | 条件 | 读缓存 | 响应 | 写缓存 |
 |------|--------|------|--------|
 | regenerate=false 且命中 | 是 | `mode=cached` + `content_md` | 否 |
+| regenerate=true | 先把同键缓存 `expires_at` 置为已过期 | 百炼同步成文 / 其它平台 `agent_run` | 百炼当场写；默认工作流成功后 `POST /results` |
 | 平台 `aliyun-bailian`（未命中或 regenerate） | 否或未命中 | `mode=cached` + `content_md`（同步百炼正文） | 服务端直接写 |
-| 其它平台未命中 / regenerate | 否或未命中 | `mode=agent_run` + `cache_write_token` | 成功后 `POST /results` |
+| 其它平台（`default-ai-wf` 等）未命中 / regenerate | 否或未命中 | `mode=agent_run` + `cache_write_token` | 成功后 `POST /results` |
 
 缓存键：`report_code` + canonical params 的 SHA-256。读前仍校验 ACL 与参数 `accepts`。
 

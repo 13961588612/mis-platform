@@ -27,7 +27,7 @@ mis:
     default-client-id: web
     refresh-cookie-prefix: mis_refresh_
     cookie:
-      path: ${AUTH_COOKIE_PATH:/}   # 生产 /mis；外网靠 X-Forwarded-Prefix 覆盖为 /ai-askdata-client
+      path: ${AUTH_COOKIE_PATH:/}   # 生产 /mis；边缘靠 X-Forwarded-Prefix 覆盖为 /ai-askdata-client 或 /display-helper-client
       same-site: Strict
       secure: false   # 生产建议 true
     audit-enabled: true

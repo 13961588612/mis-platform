@@ -2,7 +2,7 @@
  * EmbedAuthBridge — 外部宿主 iframe 鉴权桥（T07' + 致远 ticket SSO）。
  *
  * <p>协议分支：
- * 1. URL 含 {@code ticket} + {@code hostId} → 同源 ticket-exchange（不依赖 postMessage）
+ * 1. URL 含 CIP {@code ticket} + {@code hostId} → 同源 ticket-exchange（不依赖 postMessage；不认 tokenId）
  * 2. 否则走宿主 postMessage：AUTH_READY → AUTH_TOKEN / PAGE_CONTEXT；临期 AUTH_TOKEN_REQUEST
  *
  * <p>安全：postMessage 只接受 VITE_PARENT_ORIGINS；ticket 兑换成功后立即从 URL 移除。
@@ -15,6 +15,7 @@ import { hydrateEmbedUser } from './embed-hydrate-user';
 import { resolveHostIdFromLocation, sanitizeHostId } from './embed-session';
 import {
   exchangeEmbedTicket,
+  readTicketFromSearch,
   stripTicketFromUrl,
   type TicketExchangeError,
 } from './embed-ticket-exchange';
@@ -49,6 +50,8 @@ function parsePageContext(raw: unknown): EmbedPageContext | null {
     title: typeof raw.title === 'string' ? raw.title : undefined,
     permissions,
     mappedUserId: typeof raw.mappedUserId === 'string' ? raw.mappedUserId : undefined,
+    showAttachment: typeof raw.showAttachment === 'boolean' ? raw.showAttachment : undefined,
+    showVoice: typeof raw.showVoice === 'boolean' ? raw.showVoice : undefined,
   };
 }
 
@@ -66,7 +69,7 @@ function requestTokenRefresh(parentOrigin: string): void {
 function readTicketParams(): { hostId: string; ticket: string } | null {
   try {
     const params = new URLSearchParams(window.location.search);
-    const ticket = (params.get('ticket') || '').trim();
+    const ticket = readTicketFromSearch(params);
     // hostId：路径 `/embed/{hostId}/chat` 优先，兼容旧 query `?hostId=`
     const hostId = resolveHostIdFromLocation();
     if (!ticket || !hostId) return null;

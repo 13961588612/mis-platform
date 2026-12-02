@@ -17,6 +17,7 @@ import org.springframework.stereotype.Component;
 import org.springframework.web.reactive.function.client.WebClient;
 import org.springframework.web.reactive.function.client.WebClientRequestException;
 import org.springframework.web.reactive.function.client.WebClientResponseException;
+import org.springframework.web.util.UriUtils;
 import io.netty.channel.ChannelOption;
 import reactor.netty.http.client.HttpClient;
 
@@ -28,6 +29,10 @@ import java.util.concurrent.atomic.AtomicReference;
 /**
  * 致远 A8 ticket-pull 出站客户端。
  *
+ * <p>{@code auth-mode=babaiban}（{@code mis.embed.sso-hosts}，对齐 auth-service
+ * {@code /seeyon/rest/babaiban/auth/{tokenId}}）：GET 一次拿到 {@code user.telNumber} / {@code loginName}。
+ *
+ * <p>{@code auth-mode=handshake}（{@code mis.embed.ticket-hosts}，embed CIP ticket）：
  * <ol>
  *   <li>GET {@code /seeyon/thirdpartyController.do?ticket=} → 响应头 LoginName / MemberId</li>
  *   <li>POST {@code /seeyon/rest/token} → REST token</li>
@@ -61,6 +66,10 @@ public class SeeyonTicketClient {
         log.info("seeyon ticket resolve start: hostId={}, ticketFp={}, baseUrl={}",
                 hostId, fp, sanitizeBaseUrl(config.getBaseUrl()));
 
+        if (config.isBabaiban()) {
+            return resolveBabaiban(hostId, ticket, fp, t0, config);
+        }
+
         HandshakeResult handshake = handshake(hostId, ticket, fp, config);
         String restToken = obtainRestToken(hostId, fp, config);
         MemberPhone member = fetchMemberPhone(hostId, fp, handshake.loginName(), restToken, config);
@@ -90,6 +99,93 @@ public class SeeyonTicketClient {
                 blankToNull(handshake.memberId()),
                 member.telNumber().trim(),
                 blankToNull(member.name()));
+    }
+
+    /**
+     * GET {@code {base}/seeyon/rest/babaiban/auth/{tokenId}}，解析 auth-service 同款 JSON。
+     */
+    private ExternalTicketIdentity resolveBabaiban(
+            String hostId, String ticket, String fp, long t0, TicketHostConfig config) {
+        String path = config.getBabaibanAuthPath();
+        if (path == null || !path.contains("{tokenId}")) {
+            log.warn("seeyon babaiban path invalid: hostId={}, ticketFp={}", hostId, fp);
+            throw new BusinessException(AgentOpsErrorCodes.EMBED_TICKET_INVALID, "外部 ticket 无效");
+        }
+        String encoded = UriUtils.encodePathSegment(ticket, java.nio.charset.StandardCharsets.UTF_8);
+        String url = trimSlash(config.getBaseUrl()) + path.replace("{tokenId}", encoded);
+        log.info("seeyon babaiban request: hostId={}, ticketFp={}, path={}",
+                hostId, fp, path.replace("{tokenId}", "***"));
+        try {
+            WebClient client = buildClient(config);
+            String raw = client.get()
+                    .uri(url)
+                    .accept(MediaType.APPLICATION_JSON)
+                    .retrieve()
+                    .bodyToMono(String.class)
+                    .block(Duration.ofMillis(config.getReadTimeoutMs() + 1_000L));
+            ExternalTicketIdentity identity = parseBabaibanBody(raw, hostId, fp);
+            log.info("seeyon babaiban ok: hostId={}, ticketFp={}, loginName={}, phonePresent=true, elapsedMs={}",
+                    hostId, fp, maskLogin(identity.loginName()), System.currentTimeMillis() - t0);
+            return identity;
+        } catch (BusinessException ex) {
+            throw ex;
+        } catch (WebClientResponseException ex) {
+            log.warn("seeyon babaiban http error: hostId={}, ticketFp={}, status={}, elapsedMs={}",
+                    hostId, fp, ex.getStatusCode().value(), System.currentTimeMillis() - t0);
+            throw new BusinessException(AgentOpsErrorCodes.EMBED_TICKET_INVALID, "外部 ticket 无效");
+        } catch (WebClientRequestException | IllegalStateException ex) {
+            log.warn("seeyon babaiban upstream error: hostId={}, ticketFp={}, type={}, msg={}, elapsedMs={}",
+                    hostId, fp, ex.getClass().getSimpleName(), safeMsg(ex), System.currentTimeMillis() - t0);
+            throw upstream(hostId, fp, "babaiban_upstream");
+        } catch (Exception ex) {
+            log.warn("seeyon babaiban unexpected: hostId={}, ticketFp={}, type={}, msg={}, elapsedMs={}",
+                    hostId, fp, ex.getClass().getSimpleName(), safeMsg(ex), System.currentTimeMillis() - t0);
+            throw upstream(hostId, fp, "babaiban_unexpected");
+        }
+    }
+
+    /** 解析 babaiban JSON；包内单测用。 */
+    ExternalTicketIdentity parseBabaibanBody(String raw, String hostId, String fp) {
+        try {
+            JsonNode root = objectMapper.readTree(raw == null || raw.isBlank() ? "{}" : raw);
+            String success = text(root, "success");
+            if (!"true".equalsIgnoreCase(success)) {
+                log.warn("seeyon babaiban rejected: hostId={}, ticketFp={}, success={}",
+                        hostId, fp, success == null ? "" : success);
+                throw new BusinessException(AgentOpsErrorCodes.EMBED_TICKET_INVALID, "外部 ticket 无效");
+            }
+            JsonNode user = root.get("user");
+            if (user == null || user.isNull() || user.isMissingNode()) {
+                log.warn("seeyon babaiban missing user: hostId={}, ticketFp={}", hostId, fp);
+                throw new BusinessException(AgentOpsErrorCodes.EMBED_TICKET_INVALID, "外部 ticket 无效");
+            }
+            String tel = text(user, "telNumber");
+            String loginName = text(user, "loginName");
+            String memberId = text(user, "id");
+            String code = text(user, "code");
+            String name = text(user, "name");
+            if (isBlank(tel)) {
+                log.warn("seeyon babaiban no telNumber: hostId={}, ticketFp={}", hostId, fp);
+                throw new BusinessException(AgentOpsErrorCodes.EMBED_TICKET_INVALID, "外部 ticket 无效");
+            }
+            String externalUserId = firstNonBlank(loginName, memberId, code);
+            if (isBlank(externalUserId)) {
+                log.warn("seeyon babaiban no externalUserId: hostId={}, ticketFp={}", hostId, fp);
+                throw new BusinessException(AgentOpsErrorCodes.EMBED_TICKET_INVALID, "外部 ticket 无效");
+            }
+            return new ExternalTicketIdentity(
+                    externalUserId,
+                    blankToNull(loginName),
+                    blankToNull(memberId),
+                    tel,
+                    blankToNull(name));
+        } catch (BusinessException ex) {
+            throw ex;
+        } catch (Exception ex) {
+            log.warn("seeyon babaiban parse error: hostId={}, ticketFp={}, type={}",
+                    hostId, fp, ex.getClass().getSimpleName());
+            throw new BusinessException(AgentOpsErrorCodes.EMBED_TICKET_INVALID, "外部 ticket 无效");
+        }
     }
 
     private HandshakeResult handshake(String hostId, String ticket, String fp, TicketHostConfig config) {
@@ -343,7 +439,7 @@ public class SeeyonTicketClient {
             return "";
         }
         // 避免偶发把 URL query（含 ticket）打进日志
-        String cleaned = m.replaceAll("ticket=[^&\\s]+", "ticket=***");
+        String cleaned = m.replaceAll("(?i)(ticket|tokenId|BABAIBAN_TOKEN)=[^&\\s]+", "$1=***");
         return cleaned.substring(0, Math.min(cleaned.length(), 200));
     }
 
@@ -353,6 +449,18 @@ public class SeeyonTicketClient {
 
     private static String blankToNull(String s) {
         return isBlank(s) ? null : s.trim();
+    }
+
+    private static String firstNonBlank(String... values) {
+        if (values == null) {
+            return null;
+        }
+        for (String v : values) {
+            if (!isBlank(v)) {
+                return v.trim();
+            }
+        }
+        return null;
     }
 
     private record HandshakeResult(String loginName, String memberId, String memberName) {

@@ -1,6 +1,6 @@
 # 致远 OA A8 → MIS Copilot（Ticket SSO）
 
-> 状态：🚧 开发中（BFF ticket-exchange + embed 页 ticket 分支已落地；待 OA 联调）  
+> 状态：🚧 开发中（BFF ticket-exchange / ticket-login + embed 与 `/sso` 已落地；待 OA 联调）  
 > 通用方案：[`embed-ticket-sso.md`](embed-ticket-sso.md)  
 > 标准 iframe 兑换：[`embed-copilot.md`](embed-copilot.md)  
 > 官方参考：  
@@ -8,8 +8,14 @@
 > - [REST 验证服务](http://open.seeyon.com/book/ctp/restjie-kou/gai-shu.html)  
 > - [按登录名取人员](https://open.seeyon.com/content/ch15s06.html) / [人员属性 `telNumber`](https://open.seeyon.com/content/ch15s06s01s02.html)
 
-致远侧**几乎零代码**：在集成平台配置「PC/H5 登录地址」指向 MIS embed URL（**hostId 放在路径**，避免地址栏里先写 `?hostId=`），由 OA 再拼 `?ticket=` / `&ticket=`。  
-MIS 侧按 ticket 验票 → REST 取手机号 → **按手机号映射本地账号** → 签发 MIS JWT。
+CIP `ticket` 与超市/门户 `tokenId`（`BABAIBAN_TOKEN`）**不是同一种凭证**，配置与 URL 参数必须分开，不可混用。
+
+| 目标 | OA 打开地址 | 凭证参数 | 验票 | 登录态 |
+|------|-------------|----------|------|--------|
+| **管理台 + 最大化 Copilot（推荐）** | `{MIS_WEB}/sso/seeyon-a8` | `tokenId` 或 `BABAIBAN_TOKEN` | `mis.embed.sso-hosts` babaiban | Access + 7 天 Refresh Cookie |
+| 仅 iframe 对话（embed） | `{MIS_WEB}/embed/seeyon-a8/chat` | 仅 `ticket` | `mis.embed.ticket-hosts` CIP handshake | 短 JWT（约 30 分钟） |
+
+管理台路径对齐 auth-service `oaLinkLogin`：`GET /seeyon/rest/babaiban/auth/{tokenId}` 取 `user.telNumber`，再按手机号映射 **本项目 IAM 账号**（不查 auth-service / SMP 库）。拒绝影子账号。
 
 ---
 
@@ -17,11 +23,25 @@ MIS 侧按 ticket 验票 → REST 取手机号 → **按手机号映射本地账
 
 ```
 致远 OA（用户已登录）
-  │ 门户认证：打开配置的第三方地址
-  │   {MIS_WEB}/embed/seeyon-a8/chat?ticket={ticket}
+  │ 门户认证：打开配置的第三方地址（推荐管理台）
+  │   {MIS_WEB}/sso/seeyon-a8?tokenId={tokenId}   （或 ?BABAIBAN_TOKEN=）
   ▼
-MIS embed 页
-  │ POST /api/v1/embed/identity/ticket-exchange { hostId, ticket }
+MIS /sso 页
+  │ POST /api/v1/embed/identity/ticket-login { hostId, ticket }
+  ▼
+mis-admin-bff
+  │ GET {OA}/seeyon/rest/babaiban/auth/{tokenId}
+  │      ← { success:"true", user:{ telNumber, loginName, name, id } }
+  │ 按 telNumber 查本项目 IAM（恰 1 个正常账号）
+  │ mis-auth 签发会话 + Refresh Cookie
+  ▼
+门户 /portal + 自动打开并最大化 AI Copilot
+  │ 用户可关 Copilot，用「返回门户 / 切换 APP」进管理系统
+  │ （公网：系统管理/知识库/智能体/问数仍仅内网）
+
+备选（仅对话壳，不进管理台）：
+  {MIS_WEB}/embed/seeyon-a8/chat?ticket={ticket}
+  → POST /api/v1/embed/identity/ticket-exchange → 短 JWT
   ▼
 mis-admin-bff（SeeyonTicketAdapter）
   │ ① GET  {OA}/seeyon/thirdpartyController.do?ticket=…
@@ -42,9 +62,34 @@ embed 对话 / A2UI（写操作是否桥接见 §6）
 
 ---
 
-## 2. 致远接口契约（已对齐公开文档）
+## 2. 致远接口契约
 
-### 2.1 验票 → 用户名
+### 2.0 babaiban 验票（仅 `/sso`，对齐 auth-service）
+
+```http
+GET /seeyon/rest/babaiban/auth/{tokenId}
+```
+
+成功体（`success` 为字符串 `"true"`）：
+
+```json
+{
+  "success": "true",
+  "msg": "ok",
+  "tokenId": "...",
+  "user": {
+    "code": "zhangsan",
+    "telNumber": "13800138000",
+    "loginName": "zhangsan",
+    "name": "张三",
+    "id": "1001"
+  }
+}
+```
+
+MIS 用 `user.telNumber` 查本项目 IAM；`loginName` / `id` / `code` 作外部用户键。不调 CIP handshake、不取 REST token。
+
+### 2.1 验票 → 用户名（embed `ticket-hosts` handshake）
 
 ```http
 GET /seeyon/thirdpartyController.do?ticket=-6331871886887794391
@@ -103,7 +148,8 @@ token: <restToken>
 | 配置项 | 建议值 |
 |--------|--------|
 | 认证模式 | 门户认证机制 |
-| PC/H5 登录地址 | `https://mis.example.com/embed/seeyon-a8/chat`（OA 自动拼 `?ticket=`；hostId 在路径） |
+| PC/H5 登录地址（管理台） | `{MIS_WEB}/sso/seeyon-a8`（OA 拼 `?tokenId=` 或 `?BABAIBAN_TOKEN=`） |
+| PC/H5 登录地址（仅 embed） | `{MIS_WEB}/embed/seeyon-a8/chat`（OA 拼 CIP `?ticket=`；不可用 tokenId） |
 | REST 用户 | 启用并授权 `orgMember` 读资源；记下账号密码给 MIS |
 | 人员手机号 | OA 通讯录 `telNumber` 须与 MIS 用户手机号一致且唯一 |
 
@@ -114,24 +160,40 @@ MIS 侧注册 `hostId=seeyon-a8`，配置 OA baseUrl、REST 凭证、可选租�
 ```yaml
 mis:
   embed:
-    ticket-hosts:
+    ticket-hosts:          # embed CIP ticket，只用 ?ticket=
       seeyon-a8:
         provider: seeyon
+        auth-mode: handshake
         base-url: ${MIS_EMBED_SEEYON_BASE_URL:}
         rest-username: ${MIS_EMBED_SEEYON_REST_USER:}
         rest-password: ${MIS_EMBED_SEEYON_REST_PASSWORD:}
+    sso-hosts:             # /sso tokenId，与 ticket 不通用
+      seeyon-a8:
+        provider: seeyon
+        auth-mode: babaiban
+        base-url: ${MIS_EMBED_SEEYON_SSO_BASE_URL:${MIS_EMBED_SEEYON_BASE_URL:}}
+        babaiban-auth-path: /seeyon/rest/babaiban/auth/{tokenId}
 ```
 
 | 环境变量 | 说明 |
 |----------|------|
-| `MIS_EMBED_SEEYON_BASE_URL` | OA 根地址，如 `http://oa:80` |
-| `MIS_EMBED_SEEYON_REST_USER` | REST 用户名 |
-| `MIS_EMBED_SEEYON_REST_PASSWORD` | REST 密码 |
+| `MIS_EMBED_SEEYON_BASE_URL` | OA 根地址（embed handshake **必填**；SSO 未单独配时回退用） |
+| `MIS_EMBED_SEEYON_SSO_BASE_URL` | SSO babaiban 专用 OA 根地址（可选，默认同 BASE_URL） |
+| `MIS_EMBED_SEEYON_BABAIBAN_PATH` | 默认 `/seeyon/rest/babaiban/auth/{tokenId}` |
+| `MIS_EMBED_SEEYON_REST_USER` | 仅 embed handshake：REST 用户名 |
+| `MIS_EMBED_SEEYON_REST_PASSWORD` | 仅 embed handshake：REST 密码 |
 | `MIS_EMBED_PHONE_HASH_SALT` | 手机号 hash 盐（与 D12 共用） |
 
-API：`POST /api/v1/embed/identity/ticket-exchange`（embed 同源，已豁免 JWT 拦截）。
+API：
 
-排查日志关键字：`embed ticket-exchange`、`seeyon handshake`、`seeyon rest/token`、`seeyon orgMember`（含 `ticketFp=`，无明文 ticket）。
+| 路径 | 用途 |
+|------|------|
+| `POST /api/v1/embed/identity/ticket-login` | 管理台登录（Access + Refresh Cookie）；Gateway 白名单 |
+| `POST /api/v1/embed/identity/ticket-exchange` | embed 短 JWT；Gateway 白名单 |
+
+二者均豁免 BFF JWT 拦截。ticket-login **拒绝影子账号**。
+
+排查日志关键字：`embed ticket-login`、`embed ticket-exchange`、`seeyon handshake`、`seeyon rest/token`、`seeyon orgMember`（含 `ticketFp=`，无明文 ticket）。
 
 ---
 
@@ -165,7 +227,8 @@ API：`POST /api/v1/embed/identity/ticket-exchange`（embed 同源，已豁免 J
 
 ## 6. 验收清单（致远）
 
-- [ ] OA 打开配置地址后 URL 带 `ticket`，MIS 能对话  
+- [ ] OA 打开 `/sso` 地址后 URL 带 `tokenId`（或 `BABAIBAN_TOKEN`），进门户且 Copilot 最大化  
+- [ ] OA 打开 embed 地址后 URL 带 CIP `ticket`，MIS 能对话  
 - [ ] 验票响应头无 `LoginName` → 40102  
 - [ ] REST 账号错误 / orgMember 无 `telNumber` → 不发 JWT  
 - [ ] MIS 侧该手机号 0 或多账号 → 40301  
@@ -255,17 +318,19 @@ WHERE host_id = 'seeyon-a8';
 **步骤 6 — 门户第三方接入**
 
 1. 认证模式：**门户认证机制**  
-2. PC / H5 登录地址（OA 会自动拼 `&ticket=`）：
+2. PC / H5 登录地址（门户拼 `tokenId` / `BABAIBAN_TOKEN`；embed 才用 CIP `ticket`）：
 
 ```text
-https://mis.example.com/embed/seeyon-a8/chat
+https://mis.example.com/mis/sso/seeyon-a8
 ```
 
 本地联调可先用（见 §8.5 冒烟，可不配门户）：
 
 ```text
-http://localhost:5173/embed/seeyon-a8/chat
+http://localhost:5173/mis/sso/seeyon-a8
 ```
+
+仅要 iframe 对话壳时仍可用 `{MIS_WEB}/embed/seeyon-a8/chat`。
 
 3. 保存后，用联调账号登录 OA，确认菜单/门户能打开该链接  
 
@@ -309,9 +374,15 @@ mis:
     ticket-hosts:
       seeyon-a8:
         provider: seeyon
+        auth-mode: handshake
         base-url: http://10.x.x.x        # §8.0 A，不要尾斜杠
         rest-username: rest              # §8.0 B
         rest-password: '***'
+    sso-hosts:
+      seeyon-a8:
+        provider: seeyon
+        auth-mode: babaiban
+        base-url: http://10.x.x.x
     phone-match-enabled: true
   security:
     jwt:
@@ -322,6 +393,7 @@ mis:
 
 ```text
 MIS_EMBED_SEEYON_BASE_URL=http://10.x.x.x
+MIS_EMBED_SEEYON_SSO_BASE_URL=http://10.x.x.x   # 可选，默认同 BASE_URL
 MIS_EMBED_SEEYON_REST_USER=rest
 MIS_EMBED_SEEYON_REST_PASSWORD=***
 MIS_JWT_PRIVATE_KEY_PATH=...
@@ -380,41 +452,50 @@ curl -s -D - -o NUL "http://10.x.x.x/seeyon/thirdpartyController.do?ticket=从OA
 
 注意：高版本 ticket **一次性**，验过后即失效，不要用同一 ticket 再测 embed。
 
-**步骤 15 — 调 BFF ticket-exchange（绕过前端）**
+**步骤 15 — 调 BFF（绕过前端）**
 
-换**新** ticket 后：
+embed 用 CIP **新** `ticket`（读 `ticket-hosts`）：
 
 ```powershell
-curl -s -X POST "https://mis.example.com/api/v1/embed/identity/ticket-exchange" `
+curl -s -X POST "https://mis.example.com/mis/api/v1/embed/identity/ticket-exchange" `
   -H "Content-Type: application/json" `
   -d "{\"hostId\":\"seeyon-a8\",\"ticket\":\"新ticket\"}"
 ```
 
+管理台 SSO 用 babaiban **新** `tokenId`（读 `sso-hosts`；JSON 字段名仍为 `ticket`）：
+
+```powershell
+curl -s -X POST "https://mis.example.com/mis/api/v1/embed/identity/ticket-login" `
+  -H "Content-Type: application/json" `
+  -d "{\"hostId\":\"seeyon-a8\",\"ticket\":\"新tokenId\"}"
+```
+
 | 期望 | 含义 |
 |------|------|
-| `code=0` + `misJwt` + `mappedBy=phone` | 映射成功 |
+| `code=0` + `misJwt` + `mappedBy=phone` | ticket-exchange 映射成功 |
+| `code=0` + `accessToken` + Set-Cookie | ticket-login 映射成功 |
 | `40102` | 验票失败 / host 未配 / REST 失败 |
 | `40301` | 验票成功但手机号未映射或歧义 |
 | `50301` | OA 不可达 / 超时 |
 
-BFF 日志关键字：`embed ticket-exchange`、`seeyon handshake`、`seeyon rest/token`、`seeyon orgMember`（看 `ticketFp=`）。
+BFF 日志关键字：`embed ticket-login`、`embed ticket-exchange`、`seeyon babaiban`、`seeyon handshake`、`seeyon rest/token`、`seeyon orgMember`（看 `ticketFp=`）。
 
 **步骤 16 — 浏览器整链**
 
 1. OA 登录联调账号 → 打开第三方入口  
-2. 应进入 `.../embed/seeyon-a8/chat?ticket=...`  
-3. 页内短暂「正在通过 ticket 登录」→ 可发对话  
-4. 地址栏 **ticket 被清掉**（hostId 仍在路径）  
-5. F12 Network：`ticket-exchange` 成功；**无**跳转 `/login`  
-6. Console：`[EmbedTicket] exchange ok`
+2. 应进入 `.../sso/seeyon-a8?tokenId=...`（或 `BABAIBAN_TOKEN`）  
+3. 页内短暂「正在验证身份」→ 进门户且 Copilot 最大化  
+4. 地址栏 **tokenId 被清掉**（hostId 仍在路径）  
+5. F12 Network：`ticket-login` 成功；**无**跳转 `/login`；响应含 `Set-Cookie`  
+6. Console：`[TicketLogin] ok`
 
 本地 DEV 整链（门户未配时）：
 
 ```text
 1. 起 DB + Redis + 必要 Java 服务 + pnpm dev（5173）
 2. 设好 MIS_EMBED_SEEYON_* 与 JWT 私钥
-3. 从 OA 抄一个新 ticket，浏览器打开：
-   http://localhost:5173/embed/seeyon-a8/chat?ticket=新ticket
+3. 从 OA 抄一个新 tokenId，浏览器打开：
+   http://localhost:5173/mis/sso/seeyon-a8?tokenId=新tokenId
 ```
 
 **步骤 17 — 对话上游（若能登录但不能聊）**

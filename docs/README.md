@@ -16,6 +16,7 @@
 |--------|------|
 | 了解整体架构 | [01-overview](architecture/01-overview.md) → [02-system-architecture](architecture/02-system-architecture.md) |
 | 理解登录与安全 | [03-security](architecture/03-security.md) + [CODE-READING-GUIDE](CODE-READING-GUIDE.md) |
+| 四个 APP / SPM / IMAP 仅内网 | [intranet-only-apps-plan](architecture/intranet-only-apps-plan.md) |
 | 查表结构 | [schema-design](database/schema-design.md) |
 | 查 API | [api-specification](api/api-specification.md) |
 | **本地跑起来** | **[local-dev](devops/local-dev.md)** |
@@ -43,7 +44,8 @@ docs/
 │   ├── 01-overview.md                 # 📝 项目总览
 │   ├── 02-system-architecture.md      # 📝 系统架构与分层
 │   ├── 03-security.md                 # 📝 认证/授权（Gateway/BFF/领域）
-│   └── 04-app-module-mfe.md           # 📝 APP/模块/微前端
+│   ├── 04-app-module-mfe.md           # 📝 APP/模块/微前端
+│   └── intranet-only-apps-plan.md     # 📝 仅内网 APP（Host 白名单 + mis.access）
 ├── database/
 │   ├── schema-design.md               # 📝 表结构
 │   ├── schema-discussion.md           # 📝 Schema 讨论稿

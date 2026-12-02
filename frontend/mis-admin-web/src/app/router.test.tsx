@@ -91,6 +91,10 @@ vi.mock('@/features/auth/login-page', () => ({
   LoginPage: () => <div data-testid="login-page" />,
 }));
 
+vi.mock('@/features/auth/sso-page', () => ({
+  SsoPage: () => <div data-testid="sso-page" />,
+}));
+
 vi.mock('@/features/auth/change-password-page', () => ({
   ChangePasswordPage: () => <div data-testid="change-password-page" />,
 }));
@@ -194,6 +198,14 @@ describe('router 路由结构', () => {
     useAuthStore.setState({ accessToken: null, expiresAt: null, user: null, menus: [] });
     goto('/portal');
     expect(await screen.findByTestId('login-page')).toBeTruthy();
+  });
+
+  it('未登录访问 /sso/:hostId 渲染 SSO 页且不进 AppLayout', async () => {
+    useAuthStore.setState({ accessToken: null, expiresAt: null, user: null, menus: [] });
+    goto('/sso/seeyon-a8');
+    expect(await screen.findByTestId('sso-page')).toBeTruthy();
+    expect(screen.queryByTestId('app-layout')).toBeNull();
+    expect(screen.queryByTestId('login-page')).toBeNull();
   });
 
   it.todo('归位后 /change-password 是否也移入 AppLayout 需产品确认（当前裸挂）');

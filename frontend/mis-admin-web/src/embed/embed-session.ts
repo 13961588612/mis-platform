@@ -8,6 +8,7 @@
  * - 父页 sessionHint（续接指定会话）优先；严格字符校验，防注入
  */
 
+import { stripKnownAppBase } from '@/lib/app-base';
 import { generateClientId } from '@/lib/chat/types';
 
 const EMBED_SESSION_STORAGE_PREFIX = 'mis.embed.session';
@@ -25,7 +26,7 @@ export function sanitizeHostId(raw: string | null | undefined): string {
  * 不含路径宿主时返回空串（再回落 query `?hostId=`，兼容旧链）。
  */
 export function resolvePathHostId(pathname: string): string {
-  const m = pathname.match(/^\/embed\/([^/]+)\/chat(?:\/|$)/i);
+  const m = stripKnownAppBase(pathname).match(/^\/embed\/([^/]+)\/chat(?:\/|$)/i);
   if (!m?.[1]) return '';
   // 避免把旧路径 `/embed/chat` 误判为 hostId=chat（该路径由静态路由承接）
   if (m[1].toLowerCase() === 'chat') return '';

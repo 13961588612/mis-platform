@@ -10,7 +10,10 @@ import { formatExecuteResultMarkdown } from '@/components/chat/report/format-exe
 import { executeAiReport, saveAiReportResult } from '@/lib/api/ai-report';
 import { ApiError } from '@/lib/api/errors';
 import { appendSessionTranscript } from '@/features/agent/api/agent-ops-api';
-import { isNonReportCacheBody } from '@/components/chat/report/is-report-cache-body';
+import {
+  isNonReportCacheBody,
+  stripReportPreamble,
+} from '@/components/chat/report/is-report-cache-body';
 import { generateClientId, type ChatMessage } from '@/lib/chat/types';
 import { useChatStore } from '@/stores/chat-store';
 
@@ -140,7 +143,8 @@ export function ReportParamCardBubble({ message, onAgentRun }: ReportParamCardBu
 
       if (result.mode === 'cached' && result.content_md) {
         const assistantContent =
-          (result.read_from_cache ? '> 来自缓存\n\n' : '') + result.content_md;
+          (result.read_from_cache ? '> 来自缓存\n\n' : '') +
+          stripReportPreamble(result.content_md);
         addMessage({
           id: generateClientId('msg'),
           sessionId: sid,
@@ -180,9 +184,9 @@ export function ReportParamCardBubble({ message, onAgentRun }: ReportParamCardBu
           reportCode: card.reportCode,
           metadata: meta,
         });
-        if (result.save_to_cache && result.cache_write_token && finalText?.trim()) {
-          const body = finalText.trim();
-          if (isNonReportCacheBody(body)) {
+        if (result.save_to_cache && result.cache_write_token) {
+          const body = stripReportPreamble(finalText?.trim() || '');
+          if (!body || isNonReportCacheBody(body)) {
             toast.message('本轮未产出成文，未写入缓存');
           } else {
             try {

@@ -1,18 +1,32 @@
 package com.mis.adminbff.client;
 
 import com.mis.adminbff.config.BffProperties;
+import com.mis.adminbff.dto.embed.TicketLoginCall;
+import com.mis.adminbff.dto.embed.TicketLoginResponse;
+import com.mis.adminbff.support.RequestContext;
+import com.mis.common.core.exception.BusinessException;
+import com.mis.common.core.exception.ResultCode;
 import com.mis.common.core.result.Result;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.core.ParameterizedTypeReference;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
 import org.springframework.stereotype.Component;
 import org.springframework.web.reactive.function.client.WebClient;
+import org.springframework.web.reactive.function.client.WebClientResponseException;
 
+import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 
 @Component
 public class AuthWebClient extends AbstractDownstreamClient {
 
     private static final ParameterizedTypeReference<Result<Map<String, Long>>> COUNT =
+            new ParameterizedTypeReference<>() {};
+
+    private static final ParameterizedTypeReference<Result<TicketLoginResponse>> LOGIN =
             new ParameterizedTypeReference<>() {};
 
     public AuthWebClient(
@@ -39,5 +53,53 @@ public class AuthWebClient extends AbstractDownstreamClient {
                 .retrieve()
                 .bodyToMono(COUNT));
         return data != null && data.get("count") != null ? data.get("count") : 0L;
+    }
+
+    /**
+     * 调用 mis-auth 内部签发会话，并把 Set-Cookie 原样带回浏览器。
+     */
+    public IssuedSession issueSession(long userId, String appCode, String source, TicketLoginCall call) {
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("userId", userId);
+        body.put("appCode", appCode);
+        body.put("source", source);
+        try {
+            ResponseEntity<Result<TicketLoginResponse>> entity = client().post()
+                    .uri("/internal/v1/auth/session-by-user")
+                    .headers(headers -> {
+                        if (call != null) {
+                            if (call.forwardedPrefix() != null && !call.forwardedPrefix().isBlank()) {
+                                headers.set("X-Forwarded-Prefix", call.forwardedPrefix().trim());
+                            }
+                            if (call.forwardedFor() != null && !call.forwardedFor().isBlank()) {
+                                headers.set("X-Forwarded-For", call.forwardedFor().trim());
+                            }
+                            if (call.userAgent() != null && !call.userAgent().isBlank()) {
+                                headers.set(HttpHeaders.USER_AGENT, call.userAgent().trim());
+                            }
+                        }
+                    })
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .bodyValue(body)
+                    .retrieve()
+                    .toEntity(LOGIN)
+                    .block(timeout());
+            if (entity == null) {
+                throw new BusinessException(ResultCode.INTERNAL_ERROR, "签发会话无响应");
+            }
+            TicketLoginResponse data = RequestContext.unwrap(entity.getBody());
+            List<String> cookies = entity.getHeaders().get(HttpHeaders.SET_COOKIE);
+            String setCookie = cookies == null || cookies.isEmpty() ? null : cookies.get(0);
+            return new IssuedSession(data, setCookie);
+        } catch (BusinessException ex) {
+            throw ex;
+        } catch (WebClientResponseException ex) {
+            throw downstreamFailure(ex);
+        } catch (Exception ex) {
+            throw new BusinessException(ResultCode.INTERNAL_ERROR, "签发会话失败: " + ex.getMessage());
+        }
+    }
+
+    public record IssuedSession(TicketLoginResponse login, String setCookie) {
     }
 }

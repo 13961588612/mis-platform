@@ -47,7 +47,8 @@ public class ApiPermissionConfiguration {
                         // 豁免 MIS-JWT 权限拦截。
                         .excludePathPatterns(
                                 "/api/v1/embed/identity/exchange",
-                                "/api/v1/embed/identity/ticket-exchange");
+                                "/api/v1/embed/identity/ticket-exchange",
+                                "/api/v1/embed/identity/ticket-login");
             }
         };
     }

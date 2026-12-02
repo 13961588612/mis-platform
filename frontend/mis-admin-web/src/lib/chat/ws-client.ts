@@ -1,13 +1,14 @@
 /**
  * chat-core WebSocket 发送客户端（T06'）。
  *
- * <p>接收走 SSE（见 sse-client.ts），发送走 Gateway `/ws/chat`（原 H5 协议，
- * 见 gateway/src/server.ts）——SSE 单向推送无法承载上行消息，WS 保留为发送通道。
+ * <p>发送与接收都走 Gateway `/ws/chat`（原 H5 协议，见 gateway/src/server.ts）。
+ * SSE `/api/events/stream` 仍作回退；边缘把 SSE 当升级挂起时只靠本通道收回复。
  * 认证：MIS RS256 JWT 经 query token 注入（Gateway auth 中间件支持 query token）。
  */
 
 import { joinGatewayPath } from '@/lib/app-base';
-import type { InboundMessage } from './types';
+import { parseStreamLine } from './event-adapter';
+import type { ChatStreamEvent, InboundMessage, RawStreamLine } from './types';
 
 /** WebSocket 连接状态。 */
 export type WsClientState = 'idle' | 'connecting' | 'connected' | 'reconnecting' | 'error' | 'closed';
@@ -24,6 +25,8 @@ export interface WsClientOptions {
   onBeforeReconnect?: () => Promise<boolean>;
   onStateChange?: (state: WsClientState) => void;
   onError?: (message: string) => void;
+  /** 下行事件（与 SSE 同源协议：stream / a2ui_surface / done / agent_event）。 */
+  onEvent?: (event: ChatStreamEvent) => void;
 }
 
 const MAX_RECONNECT_ATTEMPTS = 5;
@@ -42,7 +45,8 @@ export function buildChatWsUrl(sessionId: string, token: string): string {
 
 /**
  * 轻量 WS 发送客户端：连接 / 重连 / 心跳 / 发送。
- * 不负责接收事件（接收统一走 SSE，避免双通道事件重复消费）。
+ * 同时接收下行事件：ssl 等边缘若把 SSE 当 WebSocket 升级挂起，JS 收不到
+ * `/api/events/stream`，但 WS 帧能到。与 SSE 并存时由 useChat 在 WS 连通后关掉 SSE，避免双通道重复。
  */
 export class ChatWsClient {
   private ws: WebSocket | null = null;
@@ -57,6 +61,7 @@ export class ChatWsClient {
   private readonly onBeforeReconnect?: () => Promise<boolean>;
   private readonly onStateChange?: (state: WsClientState) => void;
   private readonly onError?: (message: string) => void;
+  private readonly onEvent?: (event: ChatStreamEvent) => void;
 
   constructor(options: WsClientOptions) {
     this.sessionId = options.sessionId;
@@ -65,6 +70,7 @@ export class ChatWsClient {
     this.onBeforeReconnect = options.onBeforeReconnect;
     this.onStateChange = options.onStateChange;
     this.onError = options.onError;
+    this.onEvent = options.onEvent;
   }
 
   getState(): WsClientState {
@@ -107,6 +113,11 @@ export class ChatWsClient {
       this.reconnectAttempts = 0;
       this.setState('connected');
       this.startHeartbeat(ws);
+    };
+
+    ws.onmessage = (ev: MessageEvent<string>) => {
+      if (this.intentionalClose || this.ws !== ws) return;
+      this.dispatchIncoming(ev.data);
     };
 
     ws.onerror = () => {
@@ -156,6 +167,19 @@ export class ChatWsClient {
     }
     if (this.intentionalClose) return;
     this.openSocket();
+  }
+
+  private dispatchIncoming(raw: string): void {
+    if (!this.onEvent || typeof raw !== 'string' || raw.trim().length === 0) return;
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(raw) as unknown;
+    } catch {
+      return;
+    }
+    if (parsed == null || typeof parsed !== 'object') return;
+    const event = parseStreamLine(parsed as RawStreamLine);
+    if (event != null) this.onEvent(event);
   }
 
   private startHeartbeat(ws: WebSocket): void {

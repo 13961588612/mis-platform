@@ -2,7 +2,6 @@ package com.mis.adminbff.controller;
 
 import com.mis.adminbff.client.AbstractDownstreamClient;
 import com.mis.adminbff.config.SpmProperties;
-import com.mis.adminbff.support.IntranetAddresses;
 import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.http.HttpMethod;
@@ -20,7 +19,7 @@ import java.time.Duration;
 
 /**
  * 超市运营 BFF 透传：{@code /api/v1/spm/**} → spm-service {@code /internal/v1/spm/**}。
- * 不包第二层 Result。默认仅内网客户端可调用。
+ * 不包第二层 Result。仅内网由 {@code IntranetOnlyAppFilter}（{@code mis.access}）拦截。
  */
 @RestController
 @RequestMapping("/api/v1/spm")
@@ -44,13 +43,6 @@ public class SpmProxyController {
     public ResponseEntity<String> proxy(
             HttpServletRequest request,
             @RequestBody(required = false) byte[] body) {
-        if (properties.isIntranetOnly()
-                && !IntranetAddresses.isIntranetClient(request, properties.getExtraAllowedCidrs())) {
-            return ResponseEntity.status(HttpStatus.FORBIDDEN)
-                    .contentType(MediaType.APPLICATION_JSON)
-                    .body("{\"code\":40303,\"message\":\"超市运营仅允许内网访问\"}");
-        }
-
         String upstreamPath = buildUpstreamPath(request.getRequestURI());
         String query = request.getQueryString();
 

@@ -180,10 +180,15 @@ sudo nginx -t && sudo systemctl reload nginx
 | `https://` 超时 | 本机 `curl -vk https://127.0.0.1`；通则放行 TCP 443 |
 | 对话 WS 失败 | `/mis/ws` 是否指到 3100；`GATEWAY_HOST=0.0.0.0` |
 | 嵌入空白 / postMessage 拒 | 构建时 `VITE_PARENT_ORIGINS`；nginx `frame-ancestors` |
+| `/mis/embed/seeyon-a8/chat` **404** | `mis-admin-web.conf` 须 rewrite 到 `/mis/embed.html`（勿 try_files 回 `/embed.html`）；dist 含 `embed.html`；reload nginx |
+| `/mis/embed-host-demo.html` 跳到 `/mis/embed/chat` | 旧 `location /mis/embed` 会前缀匹配 demo 文件；改为 `=` + `^~ /mis/embed/`，demo 走静态 `dist/` |
+| `/api/v1/agent-ops/sessions/...` **404** | 旧包 `fetch('/api/v1/...')` 打站点根；应走 `joinAppPath` / `apiV1Base()` → `/mis/api/v1/...`，须重建壳 |
 
 ### 阶段2（外网）
 
-入口：`https://ssl.springland.com.cn/ai-askdata-client/`。边缘片段：`deploy/nginx/mis-edge-ai-askdata-client.conf`（反代到 S2 `/mis/`，并兼容绝对 `/mis/**` 资源）。须带 `X-Forwarded-Prefix`，mis-auth 据此设 Cookie Path。细则见 [mis-subpath-deploy.md §5](mis-subpath-deploy.md)。**勿**在边缘占用站点根 `/api`、`/ws`。
+入口：`https://ssl.springland.com.cn/mis/`（iframe 父页可同域 `/aiapp-client`）。边缘片段：`deploy/nginx/mis-edge-ai-askdata-client.conf`。SSE 与 WS 必须拆 location，禁止在 `/mis/` 上写死 `Connection "upgrade"`。细则见 [mis-subpath-deploy.md §5](mis-subpath-deploy.md)。**勿**在边缘占用站点根 `/api`、`/ws`。
+
+OA 跳板（书签必须停在 `/display-helper-client/`）：`http://10.254.8.173:10081/display-helper-client/`。片段：`deploy/nginx/mis-edge-display-helper-client.conf`。须先发版 mis-auth 白名单并重建壳，见 [mis-subpath-deploy.md §5.4](mis-subpath-deploy.md)。
 
 ---
 

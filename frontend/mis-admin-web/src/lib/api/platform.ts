@@ -1,6 +1,19 @@
 import api from '@/lib/api/client';
 import type { ApiResult, AppItem, DashboardStats } from '@/types/api';
 
+export interface AccessPolicy {
+  intranet: boolean;
+  routeAllow: string[];
+}
+
+export async function fetchAccess(): Promise<AccessPolicy> {
+  const res = await api.get<ApiResult<AccessPolicy>>('/access');
+  if (res.data.code !== 0 || !res.data.data) {
+    throw new Error(res.data.message || '获取访问区失败');
+  }
+  return res.data.data;
+}
+
 export async function fetchApps(): Promise<AppItem[]> {
   const res = await api.get<ApiResult<AppItem[]>>('/apps');
   if (res.data.code !== 0 || !res.data.data) {

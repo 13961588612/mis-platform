@@ -78,6 +78,8 @@ export interface AppItem {
   enterable: boolean;
   /** 仅内网应用：有菜单授权时卡片仍展示；非内网时不可进入。 */
   intranetOnly?: boolean;
+  /** BFF mis.access 下发的前端路由前缀，供守卫匹配。 */
+  routePrefixes?: string[];
 }
 
 export interface DashboardStats {

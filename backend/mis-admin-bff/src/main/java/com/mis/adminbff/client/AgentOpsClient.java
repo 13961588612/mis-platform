@@ -5,6 +5,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.mis.adminbff.config.AgentOpsProperties;
 import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.http.InvalidMediaTypeException;
 import org.springframework.http.client.MultipartBodyBuilder;
 import org.springframework.http.MediaType;
 import org.springframework.stereotype.Component;
@@ -413,10 +414,19 @@ public class AgentOpsClient extends AgentOpsTransport {
 
     /**
      * Copilot 语音转写（薄转发 ai-platform {@code POST /api/v1/speech/transcribe}）。
+     *
+     * <p>必须显式带上 part 的 {@code Content-Type} 与文件名：{@code Resource} 默认会写成
+     * {@code application/octet-stream}，下游会按「仅支持音频文件」拒绝。
      */
     public JsonNode transcribeSpeech(MultipartFile file, Integer durationMs) {
         MultipartBodyBuilder builder = new MultipartBodyBuilder();
-        builder.part("file", file.getResource());
+        String filename = file.getOriginalFilename();
+        if (filename == null || filename.isBlank()) {
+            filename = "voice.webm";
+        }
+        builder.part("file", file.getResource())
+                .filename(filename)
+                .contentType(speechPartMediaType(file.getContentType()));
         if (durationMs != null && durationMs > 0) {
             builder.part("duration_ms", String.valueOf(durationMs));
         }
@@ -424,6 +434,27 @@ public class AgentOpsClient extends AgentOpsTransport {
                 uriBuilder -> uriBuilder.path("/api/v1/speech/transcribe").build(),
                 builder.build(),
                 "POST /api/v1/speech/transcribe");
+    }
+
+    /**
+     * 下游 ASR 只认 audio/*。浏览器录音偶发 {@code video/webm}，WebClient 默认
+     * {@code application/octet-stream}，都归一成 {@code audio/webm}。
+     */
+    static MediaType speechPartMediaType(String contentType) {
+        if (contentType == null || contentType.isBlank()) {
+            return MediaType.parseMediaType("audio/webm");
+        }
+        try {
+            MediaType parsed = MediaType.parseMediaType(contentType.trim());
+            if (MediaType.APPLICATION_OCTET_STREAM.includes(parsed)
+                    || ("video".equalsIgnoreCase(parsed.getType())
+                            && "webm".equalsIgnoreCase(parsed.getSubtype()))) {
+                return MediaType.parseMediaType("audio/webm");
+            }
+            return parsed;
+        } catch (InvalidMediaTypeException ex) {
+            return MediaType.parseMediaType("audio/webm");
+        }
     }
 
     // ==================================================================

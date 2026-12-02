@@ -1,5 +1,5 @@
 import { describe, expect, it, vi, beforeEach } from 'vitest';
-import { appendTranscript, mapMicError, transcribeSpeech } from './speech-transcribe';
+import { appendTranscript, mapMicError, toSpeechFile, transcribeSpeech } from './speech-transcribe';
 
 const post = vi.hoisted(() => vi.fn());
 
@@ -22,6 +22,19 @@ describe('mapMicError', () => {
 
   it('非安全源', () => {
     expect(mapMicError({ name: 'SecurityError', message: 'insecure' })).toContain('浏览器拦截了麦克风');
+  });
+});
+
+describe('toSpeechFile', () => {
+  it('把 video/webm 规范成 audio/webm', () => {
+    const file = toSpeechFile(new Blob(['x'], { type: 'video/webm;codecs=opus' }));
+    expect(file.type).toBe('audio/webm');
+    expect(file.name).toBe('voice.webm');
+  });
+
+  it('空类型默认 audio/webm', () => {
+    const file = toSpeechFile(new Blob(['x']));
+    expect(file.type).toBe('audio/webm');
   });
 });
 
