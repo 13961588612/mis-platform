@@ -7,15 +7,28 @@ export const INTRANET_ONLY_LABEL = '仅内网访问';
 
 export const INTRANET_ONLY_HINT = '该应用仅限内网访问，请在公司网络或 VPN 下打开';
 
-let catalog: AppItem[] = [];
+/** 与 BFF 默认 route-allow 一致；GET /access 成功后覆盖。 */
+const DEFAULT_ROUTE_ALLOW = ['/login', '/portal', '/task', '/embed'];
 
-/** 门户 / 壳子拉到 sys_app 清单后写入，供待办/消息跳转与路由守卫共用。 */
+let catalog: AppItem[] = [];
+let routeAllow: string[] = [...DEFAULT_ROUTE_ALLOW];
+
 export function setAppCatalog(apps: AppItem[]) {
   catalog = apps;
 }
 
 export function getAppCatalog(): AppItem[] {
   return catalog;
+}
+
+export function setAccessPolicy(policy: { routeAllow?: string[] } | null | undefined) {
+  if (policy?.routeAllow && policy.routeAllow.length > 0) {
+    routeAllow = policy.routeAllow;
+  }
+}
+
+export function getRouteAllow(): string[] {
+  return routeAllow;
 }
 
 export function appFromCatalog(code: string | null | undefined): AppItem | undefined {
@@ -27,9 +40,29 @@ export function isIntranetAppBlocked(app: Pick<AppItem, 'intranetOnly' | 'entera
   return Boolean(app?.intranetOnly && !app.enterable);
 }
 
-/** 从壳子路径解析应用 code：`/remote/{code}`、`/iframe/{code}`，或匹配 basePath。 */
+function pathMatchesPrefix(path: string, prefix: string): boolean {
+  const p = prefix.endsWith('/') ? prefix.slice(0, -1) : prefix;
+  if (!p.startsWith('/')) return false;
+  return path === p || path.startsWith(`${p}/`);
+}
+
+export function isRouteAllowed(pathname: string): boolean {
+  const path = pathname.startsWith('http') ? new URL(pathname).pathname : pathname;
+  return routeAllow.some((prefix) => pathMatchesPrefix(path, prefix));
+}
+
+function prefixesOf(app: AppItem): string[] {
+  if (app.routePrefixes && app.routePrefixes.length > 0) return app.routePrefixes;
+  if (app.runtime === 'remote') return [`/remote/${app.code}`];
+  if (app.runtime === 'iframe') return [`/iframe/${app.code}`];
+  const base = app.basePath?.trim();
+  return base && base.startsWith('/') ? [base] : [];
+}
+
+/** 从壳子路径解析应用 code：routeAllow 优先；再 routePrefixes / remote / iframe。 */
 export function appCodeFromPath(pathname: string): string | null {
   const path = pathname.startsWith('http') ? new URL(pathname).pathname : pathname;
+  if (isRouteAllowed(path)) return null;
   const remote = remoteCodeFromPath(path);
   if (remote) return remote;
   if (path.startsWith('/iframe/')) {
@@ -37,14 +70,15 @@ export function appCodeFromPath(pathname: string): string | null {
     return code || null;
   }
   for (const app of catalog) {
-    const base = app.basePath?.trim();
-    if (!base || !base.startsWith('/')) continue;
-    if (path === base || path.startsWith(`${base}/`)) return app.code;
+    for (const prefix of prefixesOf(app)) {
+      if (pathMatchesPrefix(path, prefix)) return app.code;
+    }
   }
   return null;
 }
 
 export function isIntranetPathBlocked(pathname: string): boolean {
+  if (isRouteAllowed(pathname)) return false;
   return isIntranetAppBlocked(appFromCatalog(appCodeFromPath(pathname)));
 }
 

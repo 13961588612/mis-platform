@@ -25,6 +25,12 @@ mis:
     kb-base-url: http://mis-kb:8108
     aggregate-timeout-ms: 3000
     default-password: ${MIS_DEFAULT_PASSWORD:}
+  access:
+    intranet-hosts:
+      - 10.254.26.34
+      - localhost
+      - 127.0.0.1
+      - "::1"
   api-permission:
     enabled: true
     # SEC-01: fail-closed aligned (tech-debt 11.3). Unregistered /api/v1/** -> 403 "接口未授权映射".

@@ -6,6 +6,7 @@ vi.mock('sonner', () => ({ toast: { error: vi.fn() } }));
 import {
   appCodeFromPath,
   isIntranetPathBlocked,
+  setAccessPolicy,
   setAppCatalog,
 } from './intranet-app';
 
@@ -27,7 +28,10 @@ function app(partial: Partial<AppItem> & Pick<AppItem, 'code'>): AppItem {
   };
 }
 
-afterEach(() => setAppCatalog([]));
+afterEach(() => {
+  setAppCatalog([]);
+  setAccessPolicy({ routeAllow: ['/login', '/portal', '/task', '/embed'] });
+});
 
 describe('intranet jump guard', () => {
   it('parses remote / iframe path', () => {
@@ -46,5 +50,44 @@ describe('intranet jump guard', () => {
   it('allows intranet-only app when enterable', () => {
     setAppCatalog([app({ code: 'spm', intranetOnly: true, enterable: true })]);
     expect(isIntranetPathBlocked('/remote/spm/home')).toBe(false);
+  });
+
+  it('never blocks route-allow even if catalog would match system', () => {
+    setAppCatalog([
+      app({
+        code: 'system',
+        runtime: 'host',
+        intranetOnly: true,
+        enterable: false,
+        routePrefixes: ['/system', '/dashboard', '/monitor'],
+      }),
+    ]);
+    expect(isIntranetPathBlocked('/portal')).toBe(false);
+    expect(isIntranetPathBlocked('/task/pending')).toBe(false);
+    expect(isIntranetPathBlocked('/embed/demo/chat')).toBe(false);
+    expect(appCodeFromPath('/portal')).toBeNull();
+  });
+
+  it('blocks host apps by routePrefixes', () => {
+    setAppCatalog([
+      app({
+        code: 'system',
+        runtime: 'host',
+        intranetOnly: true,
+        enterable: false,
+        routePrefixes: ['/system', '/dashboard', '/monitor'],
+      }),
+      app({
+        code: 'kb',
+        runtime: 'host',
+        intranetOnly: true,
+        enterable: false,
+        routePrefixes: ['/kb'],
+      }),
+    ]);
+    expect(isIntranetPathBlocked('/dashboard')).toBe(true);
+    expect(isIntranetPathBlocked('/system/user')).toBe(true);
+    expect(isIntranetPathBlocked('/monitor/login-log')).toBe(true);
+    expect(isIntranetPathBlocked('/kb/overview')).toBe(true);
   });
 });

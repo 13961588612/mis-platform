@@ -161,6 +161,7 @@ sys_menu（UI 树）                    sys_menu_api              sys_api
 | `GET /api/v1/menus/router` | **9002** | 当前用户动态侧栏；挂菜单 **90**（认证，permission=NULL） |
 | `GET /api/v1/menus/permissions` | **9005** | 当前用户权限码；挂菜单 **90** |
 | `GET /api/v1/permissions/stores` | **1102**（V182） | 当前操作员权限内门店；可选 `storeType`；挂菜单 **90**（认证，permission=NULL） |
+| `GET /api/v1/access` | **9010**（V190） | 当前是否内网 Host + 全局 `routeAllow`；挂菜单 **90** |
 
 > **V186：** `GET|PUT|DELETE /api/v1/menus/{id}` 的 path 收窄为 `{id:[0-9]+}`，避免 `{id}` 误匹配 `router`/`permissions`/`tree`。注册表在 authOnly 与需权限规则同时命中时以权限为准，误匹配会导致无菜单管理权的用户侧栏全空。
 
@@ -275,7 +276,7 @@ Copilot 语音转写：`POST /api/v1/agent-ops/speech/transcribe`（sys_api **93
 | `spm:coupon:close-cleanup:audit` | 按钮 96043 | 审核；`POST .../coupon/shop-close-cleanup/*/audit`（**96111**） |
 | `spm:coupon:close-cleanup:delete` | 按钮 96044 | 删除；`DELETE /api/v1/spm/coupon/**`（**96114**） |
 
-V179 起取消 `/api/v1/spm/**` 四方法 **authOnly** 通配（96091–96094 已停用）。V180 增加闭店退券分码。本应用默认仅内网：BFF `mis.spm.intranet-only`。与 `spm-report` 智能体、老 `mis.bff.smp` 无关。
+V179 起取消 `/api/v1/spm/**` 四方法 **authOnly** 通配（96091–96094 已停用）。V180 增加闭店退券分码。仅内网改由 BFF `mis.access.apps.spm`（Host 白名单）。与 `spm-report` 智能体、老 `mis.bff.smp` 无关。
 
 ## 13. 室内地图（imap，独立仓 indoor-map，V178）
 
@@ -286,7 +287,7 @@ V179 起取消 `/api/v1/spm/**` 四方法 **authOnly** 通配（96091–96094 �
 | `imap:map:unlock` | 按钮 97033 | 强制解锁；`POST /api/v1/imap/**/force-unlock` |
 | `imap:map:delete` | 按钮 97034 | 删除；`DELETE /api/v1/imap/**` |
 
-BFF `/api/v1/imap/**` 透传到 Nest `/api/v1/**`，不包第二层 Result。默认仅内网：`mis.imap.intranet-only`。登录身份为门户 SYSTEM 用户；地图 `orgId` 归属 MIS 组织。
+BFF `/api/v1/imap/**` 透传到 Nest `/api/v1/**`，不包第二层 Result。仅内网：`mis.access.apps.imap`。登录身份为门户 SYSTEM 用户；地图 `orgId` 归属 MIS 组织。
 
 ## 14. 关联文档
 

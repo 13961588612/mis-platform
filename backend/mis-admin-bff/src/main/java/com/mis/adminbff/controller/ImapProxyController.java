@@ -2,7 +2,6 @@ package com.mis.adminbff.controller;
 
 import com.mis.adminbff.config.ImapProperties;
 import com.mis.adminbff.support.DownstreamAuthContext;
-import com.mis.adminbff.support.IntranetAddresses;
 import jakarta.servlet.http.HttpServletRequest;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -22,7 +21,7 @@ import java.time.Duration;
 
 /**
  * 室内地图 BFF 透传：{@code /api/v1/imap/**} → Nest {@code /api/v1/**}。
- * 不包第二层 Result，保持 Nest 原有 JSON。
+ * 不包第二层 Result，保持 Nest 原有 JSON。仅内网由 {@code IntranetOnlyAppFilter} 拦截。
  * <p>
  * Nest 自验 MIS JWT；若同时带 {@code X-Tenant-Id} 等网关身份头，会 403
  * （视为与 JWT claims 冲突的伪造头）。因此这里只透传 {@code Authorization}。
@@ -50,13 +49,6 @@ public class ImapProxyController {
     public ResponseEntity<String> proxy(
             HttpServletRequest request,
             @RequestBody(required = false) byte[] body) {
-        if (properties.isIntranetOnly()
-                && !IntranetAddresses.isIntranetClient(request, properties.getExtraAllowedCidrs())) {
-            return ResponseEntity.status(HttpStatus.FORBIDDEN)
-                    .contentType(MediaType.APPLICATION_JSON)
-                    .body("{\"code\":40303,\"message\":\"室内地图仅允许内网访问\"}");
-        }
-
         String upstreamPath = buildUpstreamPath(request.getRequestURI());
         String query = request.getQueryString();
 

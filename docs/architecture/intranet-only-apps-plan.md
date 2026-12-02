@@ -2,7 +2,7 @@
 
 | 项 | 内容 |
 |----|------|
-| 状态 | 📝 已拍板、待实现（2026-12-01） |
+| 状态 | ✅ 实施中（2026-12-01；Host 拍板：26.34 + localhost） |
 | 范围 | 系统管理 / 知识库 / 智能体 / 问数 仅内网可进；SPM / IMAP 并入同一套；AI Copilot / 门户 / 工作台 / embed **不限制** |
 | 实现面 | `mis-admin-bff` + `mis-admin-web`；**不改** ssl nginx、Flyway、`sys_app` 表、Python Agent、ai-platform-gateway |
 | 权威 | 本文；落地后同步 [api-specification](../api/api-specification.md) `enterable` 说明 |
@@ -29,7 +29,8 @@
 | ID | 决策 |
 |----|------|
 | D-1 | **配置驱动**：政策只在 BFF `mis.access`；前端不另写 APP 名单 / 路径表 |
-| D-2 | **区判定 = Host 白名单**，不看 `X-Forwarded-For` / `X-Forwarded-Prefix` |
+| D-2 | **区判定 = Host 白名单**（读 `X-Forwarded-Host`，回退 `Host`），不看 XFF / Prefix |
+| D-8 | 内网 Host：`10.254.26.34`、`localhost`、`127.0.0.1`、`::1` |
 | D-3 | 每 APP 配 `route-prefixes`（前端路由）+ `api-prefixes`（BFF API） |
 | D-4 | **全局** `route-allow`：`/login`、`/portal`、`/task`、`/embed` 永不拦截 |
 | D-5 | 命中某 APP `api-prefixes` 后再用该 APP 的 `api-allow` 放行（主要是 system 的门户壳接口） |
@@ -43,7 +44,7 @@
 ### 3.1 SPM / IMAP 现有三层（保留形态，换判定与配置源）
 
 1. **门户卡片**：`GET /api/v1/apps` 的 `intranetOnly` + 非内网时 `enterable=false`；琥珀标「仅内网访问」；点击 toast，不跳转。
-2. **路由守卫** `guardIntranetLocation`：直链也会拦回 `/portal`。SPM 实际页是 `/remote/spm/...`，IMAP 是 `/iframe/imap`。
+2. **路由守卫** `guardIntranetLocation`：直链也会拦回 `/portal`。SPM / IMAP 实际页是 `/remote/spm/...`、`/remote/imap`。
 3. **API**：`SpmProxyController` / `ImapProxyController` 对 `/api/v1/spm/**`、`/api/v1/imap/**` 返回 HTTP 403、`code=40303`。
 
 前端守卫只挡体验，curl 可绕；**API 403 才是锁**。两层都要。
@@ -67,7 +68,7 @@
 | system | `/system` | `/dashboard`、`/monitor/*` | `/users`、`/orgs`、`/roles`… |
 | agent | `/agent` | `/ai/*` | `/api/v1/agent-ops`（不是 `/agent`） |
 | kb / iqd | `/kb`、`/iqd` | 同 base_path | `/api/v1/kb`、`/api/v1/iqd` |
-| spm / imap | `/spm`、`/imap` | `/remote/spm`、`/iframe/imap` | `/api/v1/spm`、`/api/v1/imap` |
+| spm / imap | `/spm`、`/imap` | `/remote/spm`、`/remote/imap` | `/api/v1/spm`、`/api/v1/imap` |
 
 不能从 `intranet-only` 自动推出该拦哪条 URL。权限表 `sys_api` 挂模块不挂 APP，且 system 的 `/menus/router` 还要给公网工作台用。本轮用 YAML 映射，不用 `sys_api` 反推。
 
@@ -132,7 +133,7 @@ mis.access:
       api-prefixes: ["/api/v1/spm"]
     imap:
       intranet-only: true
-      route-prefixes: ["/iframe/imap"]
+      route-prefixes: ["/remote/imap"]
       api-prefixes: ["/api/v1/imap"]
 ```
 
@@ -151,12 +152,15 @@ mis.access:
 ## 5. 区判定
 
 ```
-Host（去端口，忽略大小写）∈ intranet-hosts  → 内网
-否则                                   → 公网
+X-Forwarded-Host（第一段）去端口 ∈ intranet-hosts  → 内网
+否则看 Host 去端口
+否则 → 公网
 ```
 
-本机 Vite `localhost:5174`：Host=`localhost` → 内网。  
-不读取 XFF / X-Real-IP / Prefix。
+本机 Vite `localhost:5174`：无 Forwarded-Host 时 Host=`localhost` → 内网。  
+不读取 XFF / X-Real-IP / Prefix。S2 nginx `/mis/api/` 写 `X-Forwarded-Host $host`，避免客户端伪造该头。
+
+拍板名单：`10.254.26.34`、`localhost`、`127.0.0.1`、`::1`。
 
 ---
 

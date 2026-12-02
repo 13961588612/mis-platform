@@ -17,7 +17,7 @@ import { useAuthStore } from '@/stores/auth-store';
 import { useAiStore } from '@/stores/ai-store';
 import { logout } from '@/lib/api/auth';
 import { destroyRemoteMicroApps } from '@/lib/nav/destroy-remote-apps';
-import { fetchApps } from '@/lib/api/platform';
+import { fetchAccess, fetchApps } from '@/lib/api/platform';
 import type { AppItem } from '@/types/api';
 import { Button } from '@/components/ui/button';
 import { TabBar } from '@/components/layout/tab-bar';
@@ -59,7 +59,13 @@ import {
   remoteCodeFromPath,
 } from '@/lib/nav/remote-apps';
 import { useTabStore } from '@/stores/tab-store';
-import { guardIntranetLocation, navigateIntoApp, setAppCatalog, tryEnterApp } from '@/lib/nav/intranet-app';
+import {
+  guardIntranetLocation,
+  navigateIntoApp,
+  setAccessPolicy,
+  setAppCatalog,
+  tryEnterApp,
+} from '@/lib/nav/intranet-app';
 import { IntranetOnlyBadge } from '@/components/common/intranet-only-badge';
 import { fetchRouterMenus } from '@/lib/auth/bootstrap';
 import type { RouterNode } from '@/types/api';
@@ -256,10 +262,11 @@ export function AppLayout() {
   useEffect(() => setMounted(true), []);
 
   useEffect(() => {
-    void fetchApps()
-      .then((data) => {
+    void Promise.all([fetchApps(), fetchAccess().catch(() => null)])
+      .then(([data, access]) => {
         setApps(data);
         setAppCatalog(data);
+        setAccessPolicy(access);
         registerIframeApps(data);
         registerRemoteApps(data);
       })

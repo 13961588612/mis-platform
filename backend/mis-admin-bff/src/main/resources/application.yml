@@ -175,10 +175,68 @@ mis:
     base-url: ${RECON_BASE_URL:http://localhost:8111}
     # 对账引擎查询/拉取为真实 DB 操作，3s（aggregate-timeout-ms）会误判超时
     timeout-ms: ${RECON_TIMEOUT_MS:15000}
+  access:
+    # 仅内网 APP：Host 白名单（读 X-Forwarded-Host，不看 XFF）。计划 intranet-only-apps-plan.md
+    intranet-hosts:
+      - 10.254.26.34
+      - localhost
+      - 127.0.0.1
+      - "::1"
+    route-allow:
+      - /login
+      - /portal
+      - /task
+      - /embed
+    apps:
+      system:
+        intranet-only: true
+        route-prefixes: ["/system", "/dashboard", "/monitor"]
+        api-prefixes:
+          - /api/v1/users
+          - /api/v1/orgs
+          - /api/v1/depts
+          - /api/v1/dept-types
+          - /api/v1/employees
+          - /api/v1/posts
+          - /api/v1/post-types
+          - /api/v1/roles
+          - /api/v1/modules
+          - /api/v1/dicts
+          - /api/v1/configs
+          - /api/v1/permissions
+          - /api/v1/dashboard
+          - /api/v1/audit-ops
+          - /api/v1/menus
+          - /api/v1/apps
+        api-allow:
+          - { method: GET, path: /api/v1/apps }
+          - { method: GET, path: /api/v1/menus/router }
+          - { method: GET, path: /api/v1/menus/permissions }
+      kb:
+        intranet-only: true
+        route-prefixes: ["/kb"]
+        api-prefixes: ["/api/v1/kb"]
+      agent:
+        intranet-only: true
+        route-prefixes: ["/agent", "/ai"]
+        api-prefixes: ["/api/v1/agent-ops"]
+      iqd:
+        intranet-only: true
+        route-prefixes: ["/iqd"]
+        api-prefixes: ["/api/v1/iqd"]
+      spm:
+        intranet-only: true
+        route-prefixes: ["/remote/spm"]
+        api-prefixes: ["/api/v1/spm"]
+      imap:
+        intranet-only: true
+        route-prefixes: ["/remote/imap"]
+        api-prefixes: ["/api/v1/imap"]
   spm:
     # 超市运营（独立仓 mis-spm-biz / spm-service）。与 mis.bff.smp（老 SMP 鉴权）无关。
     base-url: ${SPM_BASE_URL:http://localhost:8112}
     timeout-ms: ${SPM_TIMEOUT_MS:15000}
+    # 仅内网改由 mis.access.apps.spm 控制；本键仅作未配 YAML 时的回退
     intranet-only: ${SPM_INTRANET_ONLY:true}
     # extra-allowed-cidrs: ["203.0.113.0/24"]
   imap:
