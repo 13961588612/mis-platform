@@ -86,6 +86,11 @@ htmlcov/
 # ----- 临时 / 探测产物（AI 辅助开发反复生成，不提交） -----
 *.tmp
 *.temp
+/.tmp-*
+/tmp/
+/tmp-sse-*
+/tmp-ws.json
+/tmp-ws-probe.cs
 .cache/
 **/_e2e*.txt
 **/_full*.txt
