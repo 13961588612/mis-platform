@@ -94,27 +94,27 @@ export function DeptTreePage({ headerExtra }: { headerExtra?: ReactNode }) {
     [orgs],
   );
 
-  /** 列宽：部门名称(树)/编码/编制数/部门类型/是否末级/对应组织/岗位数/已任职/空缺/排序/状态/操作（locked） */
+  /** 列宽：部门名称(树)/编码/对应组织/操作保持默认；数字与短标签列默认减半（80）。 */
   const columns = useMemo<ResizableColumn[]>(
     () => [
       { key: 'name', label: '部门名称' },
       { key: 'code', label: '编码' },
-      { key: 'deptTypeName', label: '部门类型' },
-      { key: 'isLeaf', label: '是否末级' },
+      { key: 'deptTypeName', label: '部门类型', defaultWidth: 80 },
+      { key: 'isLeaf', label: '是否末级', defaultWidth: 80 },
       { key: 'linkedOrg', label: '对应组织' },
-      { key: 'postCount', label: '岗位数' },
-      { key: 'establishmentCount', label: '编制数' },
-      { key: 'filled', label: '已任职' },
-      { key: 'vacant', label: '空缺' },
-      { key: 'sort', label: '排序' },
-      { key: 'status', label: '状态' },
+      { key: 'postCount', label: '岗位数', defaultWidth: 80 },
+      { key: 'establishmentCount', label: '编制数', defaultWidth: 80 },
+      { key: 'filled', label: '已任职', defaultWidth: 80 },
+      { key: 'vacant', label: '空缺', defaultWidth: 80 },
+      { key: 'sort', label: '排序', defaultWidth: 80 },
+      { key: 'status', label: '状态', defaultWidth: 80 },
       { key: '__ops__', label: '操作', locked: true },
     ],
     [],
   );
   const { widthOf, startResize, hasCustom, reset: resetColWidths, tableStyle } = useColumnWidths(
     columns,
-    'mis-dept-tree-table-widths',
+    'mis-dept-tree-table-widths-v2',
   );
 
   const loadTree = useCallback(async (id: string) => {

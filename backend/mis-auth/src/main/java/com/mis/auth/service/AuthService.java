@@ -119,28 +119,38 @@ public class AuthService {
         IssuedAccessToken accessToken = issueAccessToken(user, app, roles, permVersion);
         String refreshToken = refreshTokenService.issue(user.userId(), app.getId());
 
-        String realName = user.realName() != null && !user.realName().isBlank()
-                ? user.realName()
-                : user.username();
-
         recordLoginLog(app, user.userId(), request.username(), 1, "登录成功", clientInfo);
+        return new LoginResult(toLoginResponse(user, app, roles, accessToken), refreshToken, app.getCode());
+    }
 
-        LoginResponse response = new LoginResponse(
-                accessToken.token(),
-                accessToken.expiresInSeconds(),
-                new LoginResponse.AppInfo(String.valueOf(app.getId()), app.getCode(), app.getName()),
-                new LoginResponse.UserInfo(
-                        user.id(),
-                        user.employeeId(),
-                        user.username(),
-                        realName,
-                        null,
-                        user.deptId(),
-                        null,
-                        roles,
-                        user.mustChangePasswordFlag()));
+    /**
+     * 已完成外部验票/映射后签发管理台会话（无密码、无验证码）。
+     *
+     * @param source 登录日志说明，如「致远 Ticket 登录成功」
+     */
+    @Transactional
+    public LoginResult issueSessionByUser(
+            Long userId, String appCode, LoginClientInfo clientInfo, String source) {
+        if (userId == null) {
+            throw new BusinessException(ResultCode.VALIDATION_ERROR, "缺少 userId");
+        }
+        SysApp app = sysAppRepository.findByCodeAndStatus(appCode, 1)
+                .orElseThrow(() -> new BusinessException(ResultCode.NOT_FOUND, "APP 不存在"));
+        AuthUserPayload user = iamUserClient.findById(userId);
+        if (user == null || !user.isActive()) {
+            throw new BusinessException(ResultCode.UNAUTHORIZED, "用户不可用");
+        }
 
-        return new LoginResult(response, refreshToken, app.getCode());
+        iamUserClient.loadAndCachePermissions(user.userId());
+
+        List<String> roles = user.roleCodes() != null ? user.roleCodes() : List.of();
+        long permVersion = resolvePermVersion(user, app);
+        IssuedAccessToken accessToken = issueAccessToken(user, app, roles, permVersion);
+        String refreshToken = refreshTokenService.issue(user.userId(), app.getId());
+
+        String logMsg = source == null || source.isBlank() ? "内部签发会话" : source;
+        recordLoginLog(app, user.userId(), user.username(), 1, logMsg, clientInfo);
+        return new LoginResult(toLoginResponse(user, app, roles, accessToken), refreshToken, app.getCode());
     }
 
     @Transactional
@@ -210,6 +220,30 @@ public class AuthService {
             throw new BusinessException(ResultCode.LOGIN_FAILED, "当前密码不正确");
         }
         iamUserClient.changePassword(user.userId(), newPassword);
+    }
+
+    private static LoginResponse toLoginResponse(
+            AuthUserPayload user,
+            SysApp app,
+            List<String> roles,
+            IssuedAccessToken accessToken) {
+        String realName = user.realName() != null && !user.realName().isBlank()
+                ? user.realName()
+                : user.username();
+        return new LoginResponse(
+                accessToken.token(),
+                accessToken.expiresInSeconds(),
+                new LoginResponse.AppInfo(String.valueOf(app.getId()), app.getCode(), app.getName()),
+                new LoginResponse.UserInfo(
+                        user.id(),
+                        user.employeeId(),
+                        user.username(),
+                        realName,
+                        null,
+                        user.deptId(),
+                        null,
+                        roles,
+                        user.mustChangePasswordFlag()));
     }
 
     private IssuedAccessToken issueAccessToken(

@@ -56,7 +56,7 @@ vi.mock('@/lib/api/auth', () => ({
 
 vi.mock('@/lib/api/platform', () => ({
   fetchApps: vi.fn(),
-  fetchAccess: vi.fn().mockResolvedValue({ intranet: true, routeAllow: ['/login', '/portal', '/task', '/embed'] }),
+  fetchAccess: vi.fn().mockResolvedValue({ intranet: true, routeAllow: ['/login', '/portal', '/task', '/embed', '/sso'] }),
   fetchDashboardStats: vi.fn(),
 }));
 

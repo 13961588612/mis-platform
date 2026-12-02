@@ -50,7 +50,7 @@ import { appendTranscript } from '@/lib/chat/speech-transcribe';
 import { useVoiceInput } from '@/lib/chat/use-voice-input';
 import { AttachmentChips } from '@/components/chat/AttachmentChips';
 import { BubbleHoverToolbar } from '@/components/chat/bubble-hover-toolbar';
-import { ASSISTANT_BUBBLE_BG, USER_BUBBLE_BG } from '@/components/chat/chat-bubble-theme';
+import { ASSISTANT_BUBBLE_CLASS, USER_BUBBLE_CLASS } from '@/components/chat/chat-bubble-theme';
 import { AttachmentList } from '@/components/chat/AttachmentList';
 import { AssistantAvatar, UserAvatar } from '@/components/chat/CopilotAvatars';
 import { CopilotCurrentUser, useCopilotUserLabel } from '@/components/chat/CopilotCurrentUser';
@@ -168,7 +168,7 @@ function SessionSidebar({
   // 已折叠：渲染细条 + 展开按钮
   if (collapsed) {
     return (
-      <div className="flex w-12 shrink-0 flex-col items-center gap-2 border-r bg-muted/30 py-2">
+      <div className="flex w-12 shrink-0 flex-col items-center gap-2 border-r border-border bg-muted py-2">
         <Button
           type="button"
           size="icon"
@@ -184,7 +184,7 @@ function SessionSidebar({
   }
 
   return (
-    <div className="flex w-[280px] shrink-0 flex-col border-r bg-muted/30">
+    <div className="flex w-[280px] shrink-0 flex-col border-r border-border bg-muted">
       <div className="flex shrink-0 items-center gap-2 border-b px-3 py-2.5">
         <span className="text-sm font-semibold">会话</span>
         <span className="ml-auto flex items-center gap-1">
@@ -241,7 +241,7 @@ function SessionSidebar({
                       'w-full rounded-md border px-2.5 py-2 text-left text-xs transition-colors',
                       active
                         ? 'border-primary/40 bg-primary/5'
-                        : 'border-transparent hover:bg-background',
+                        : 'border-transparent hover:bg-card/80',
                     )}
                   >
                     <div className="truncate font-medium text-foreground">
@@ -510,7 +510,7 @@ export function CopilotPanel({
     <A2uiProvider dispatchAction={chat.dispatchA2uiAction}>
       <div
         className={cn(
-          'relative flex h-full min-h-0',
+          'relative flex h-full min-h-0 bg-card text-card-foreground',
           expanded ? 'flex-row' : 'flex-col',
           dragOver && 'ring-2 ring-primary/60',
         )}
@@ -754,8 +754,10 @@ export function CopilotPanel({
                         <div className="flex items-start gap-3 py-1">
                           <AssistantAvatar className="mt-0.5 h-8 w-8" />
                           <div
-                            className="max-w-[85%] space-y-1.5 rounded-2xl border border-black/5 px-3.5 py-2.5 text-xs text-muted-foreground"
-                            style={{ backgroundColor: ASSISTANT_BUBBLE_BG }}
+                            className={cn(
+                              'max-w-[85%] space-y-1.5 rounded-2xl px-3.5 py-2.5 text-xs text-muted-foreground',
+                              ASSISTANT_BUBBLE_CLASS,
+                            )}
                           >
                             <div className="flex items-center gap-2">
                               <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -788,7 +790,7 @@ export function CopilotPanel({
           >
             <div
               className={cn(
-                'w-full rounded-2xl border border-border/70 bg-white p-3 text-foreground shadow-sm',
+                'w-full rounded-2xl border border-border bg-card p-3 text-foreground shadow-sm',
                 expanded && 'w-[60%] min-w-[min(100%,32rem)]',
               )}
             >
@@ -1054,10 +1056,9 @@ function ChatBubble({
     <div
       className={cn(
         'rounded-2xl px-3.5 py-2.5 text-sm',
-        isUser ? 'w-fit max-w-full text-white' : 'w-full border border-black/5 text-foreground',
+        isUser ? cn('w-fit max-w-full', USER_BUBBLE_CLASS) : cn('w-full', ASSISTANT_BUBBLE_CLASS),
         message.status === 'error' && 'border-destructive/50 text-destructive',
       )}
-      style={{ backgroundColor: isUser ? USER_BUBBLE_BG : ASSISTANT_BUBBLE_BG }}
     >
       <KbSourceHostProvider mode="host">
         {isUser ? (
@@ -1068,12 +1069,12 @@ function ChatBubble({
                 detail={reportSubmitDisplay.detail}
               />
             ) : (
-              <p className="whitespace-pre-wrap break-words text-white">
+              <p className="whitespace-pre-wrap break-words">
                 {rawContent}
               </p>
             )
           ) : message.attachments && message.attachments.length > 0 ? null : (
-            <p className="text-xs text-white/70">（无文本）</p>
+            <p className="text-xs text-primary-foreground/70">（无文本）</p>
           )
         ) : showBody || showEmptyDeliveredHint || turnProgress ? (
           <div className="space-y-1.5">
@@ -1145,7 +1146,7 @@ function ChatBubble({
     return (
       <div className="group flex items-start justify-end gap-3 py-1">
         {bubble}
-        <UserAvatar name={userLabel} className="mt-0.5 h-8 w-8 bg-[#1677FF]" />
+        <UserAvatar name={userLabel} className="mt-0.5 h-8 w-8" />
       </div>
     );
   }

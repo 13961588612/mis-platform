@@ -16,12 +16,14 @@ import java.util.Map;
  *     client-secrets:
  *       crm-web: ${MIS_EMBED_HOST_CRM_WEB_CLIENT_SECRET:}
  *     salt: ${MIS_EMBED_PHONE_HASH_SALT:}
- *     ticket-hosts:
+ *     ticket-hosts:   # embed CIP ticket，与 tokenId 不混用
  *       seeyon-a8:
- *         provider: seeyon
+ *         auth-mode: handshake
  *         base-url: ${MIS_EMBED_SEEYON_BASE_URL:}
- *         rest-username: ${MIS_EMBED_SEEYON_REST_USER:}
- *         rest-password: ${MIS_EMBED_SEEYON_REST_PASSWORD:}
+ *     sso-hosts:      # /sso tokenId / BABAIBAN_TOKEN
+ *       seeyon-a8:
+ *         auth-mode: babaiban
+ *         base-url: ${MIS_EMBED_SEEYON_SSO_BASE_URL:}
  * </pre>
  *
  * <p><b>为什么 secret 走配置而非 DB</b>：R1 要求用宿主共享密钥验签
@@ -48,10 +50,15 @@ public class EmbedIdentityProperties {
     private int rateLimitPerMinute = 60;
 
     /**
-     * ticket-pull 宿主配置（hostId → 出站验票）。
-     * 未配置或 base-url 为空则该 host 拒绝 ticket-exchange。
+     * embed CIP ticket-pull（hostId → 出站验票）。只用 {@code ?ticket=}。
+     * 未配置则 ticket-exchange 拒绝。
      */
     private Map<String, TicketHostConfig> ticketHosts = new LinkedHashMap<>();
+
+    /**
+     * 管理台 /sso tokenId（babaiban）。与 {@link #ticketHosts} 分开，token 不通用。
+     */
+    private Map<String, TicketHostConfig> ssoHosts = new LinkedHashMap<>();
 
     public Map<String, String> getClientSecrets() {
         return clientSecrets;
@@ -93,15 +100,30 @@ public class EmbedIdentityProperties {
         this.ticketHosts = ticketHosts != null ? ticketHosts : new LinkedHashMap<>();
     }
 
+    public Map<String, TicketHostConfig> getSsoHosts() {
+        return ssoHosts;
+    }
+
+    public void setSsoHosts(Map<String, TicketHostConfig> ssoHosts) {
+        this.ssoHosts = ssoHosts != null ? ssoHosts : new LinkedHashMap<>();
+    }
+
     /** 单个 ticket-pull 宿主出站配置。 */
     public static class TicketHostConfig {
         /** 适配器类型：目前仅 {@code seeyon}。 */
         private String provider = "seeyon";
+        /**
+         * 验票方式：{@code babaiban}（GET /seeyon/rest/babaiban/auth/{tokenId}，与 auth-service 一致）
+         * 或 {@code handshake}（CIP thirdpartyController + REST orgMember）。
+         */
+        private String authMode = "handshake";
         /** OA 根地址，如 https://oa.example.com（不要尾斜杠）。 */
         private String baseUrl = "";
-        /** REST 用户名（出站鉴权）。 */
+        /** babaiban 路径，须含 {@code {tokenId}}。 */
+        private String babaibanAuthPath = "/seeyon/rest/babaiban/auth/{tokenId}";
+        /** REST 用户名（handshake 出站鉴权）。 */
         private String restUsername = "";
-        /** REST 密码（出站鉴权；仅配置中心）。 */
+        /** REST 密码（handshake 出站鉴权；仅配置中心）。 */
         private String restPassword = "";
         private int connectTimeoutMs = 5_000;
         private int readTimeoutMs = 10_000;
@@ -112,6 +134,28 @@ public class EmbedIdentityProperties {
 
         public void setProvider(String provider) {
             this.provider = provider != null ? provider : "seeyon";
+        }
+
+        public String getAuthMode() {
+            return authMode;
+        }
+
+        public void setAuthMode(String authMode) {
+            this.authMode = authMode == null || authMode.isBlank() ? "handshake" : authMode.trim();
+        }
+
+        public boolean isBabaiban() {
+            return "babaiban".equalsIgnoreCase(authMode);
+        }
+
+        public String getBabaibanAuthPath() {
+            return babaibanAuthPath;
+        }
+
+        public void setBabaibanAuthPath(String babaibanAuthPath) {
+            this.babaibanAuthPath = babaibanAuthPath == null || babaibanAuthPath.isBlank()
+                    ? "/seeyon/rest/babaiban/auth/{tokenId}"
+                    : babaibanAuthPath.trim();
         }
 
         public String getBaseUrl() {
@@ -155,8 +199,13 @@ public class EmbedIdentityProperties {
         }
 
         public boolean isConfigured() {
-            return baseUrl != null && !baseUrl.isBlank()
-                    && restUsername != null && !restUsername.isBlank()
+            if (baseUrl == null || baseUrl.isBlank()) {
+                return false;
+            }
+            if (isBabaiban()) {
+                return true;
+            }
+            return restUsername != null && !restUsername.isBlank()
                     && restPassword != null && !restPassword.isBlank();
         }
     }

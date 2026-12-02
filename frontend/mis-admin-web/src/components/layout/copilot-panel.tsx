@@ -22,6 +22,7 @@ import {
 import { Sparkles } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
+import { readCopilotExpandedFlag, writeCopilotExpandedFlag } from '@/lib/copilot-launch';
 
 interface CopilotPanelProps {
   open: boolean;
@@ -32,24 +33,6 @@ const FAB_SIZE = 48;
 const FAB_MARGIN = 16;
 const DRAG_THRESHOLD_PX = 5;
 const FAB_POS_KEY = 'mis.copilot.fab.pos';
-/** 放大模式记忆 key（不阻塞首屏：useState 惰性初始化同步读）。 */
-const EXPANDED_KEY = 'mis.copilot.expanded';
-
-function readExpandedFlag(): boolean {
-  try {
-    return localStorage.getItem(EXPANDED_KEY) === '1';
-  } catch {
-    return false;
-  }
-}
-
-function writeExpandedFlag(next: boolean): void {
-  try {
-    localStorage.setItem(EXPANDED_KEY, next ? '1' : '0');
-  } catch {
-    /* ignore */
-  }
-}
 
 type FabPos = { x: number; y: number };
 
@@ -209,7 +192,7 @@ export function CopilotPanel({ open, onOpenChange }: CopilotPanelProps) {
   const toggleExpanded = useCallback(() => {
     setExpanded((prev) => {
       const next = !prev;
-      writeExpandedFlag(next);
+      writeCopilotExpandedFlag(next);
       return next;
     });
   }, []);
@@ -219,7 +202,7 @@ export function CopilotPanel({ open, onOpenChange }: CopilotPanelProps) {
     (next: boolean) => {
       if (!next) {
         setExpanded(false);
-        writeExpandedFlag(false);
+        writeCopilotExpandedFlag(false);
       }
       onOpenChange(next);
     },
@@ -230,7 +213,7 @@ export function CopilotPanel({ open, onOpenChange }: CopilotPanelProps) {
   useEffect(() => {
     if (open) {
       setActivated(true);
-      setExpanded(readExpandedFlag());
+      setExpanded(readCopilotExpandedFlag());
     }
   }, [open]);
 
@@ -251,7 +234,7 @@ export function CopilotPanel({ open, onOpenChange }: CopilotPanelProps) {
       {activated ? (
         <div
           className={cn(
-            'fixed z-50 flex flex-col overflow-hidden bg-background',
+            'fixed z-50 flex flex-col overflow-hidden bg-card text-card-foreground',
             !open && 'pointer-events-none invisible',
             expanded
               ? 'inset-0 h-[100dvh]'

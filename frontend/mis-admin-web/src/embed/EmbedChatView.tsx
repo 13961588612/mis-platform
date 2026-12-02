@@ -44,7 +44,7 @@ import { AssistantAvatar, UserAvatar } from '@/components/chat/CopilotAvatars';
 import { AttachmentChips } from '@/components/chat/AttachmentChips';
 import { AttachmentList } from '@/components/chat/AttachmentList';
 import { BubbleHoverToolbar } from '@/components/chat/bubble-hover-toolbar';
-import { ASSISTANT_BUBBLE_BG, USER_BUBBLE_BG } from '@/components/chat/chat-bubble-theme';
+import { ASSISTANT_BUBBLE_CLASS, USER_BUBBLE_CLASS } from '@/components/chat/chat-bubble-theme';
 import { DispatchTraceHint } from '@/components/chat/DispatchTraceHint';
 import { ToolStepsBar } from '@/components/chat/ToolStepsBar';
 import { ReportCatalogBar } from '@/components/chat/report/report-catalog-bar';
@@ -277,7 +277,10 @@ export function EmbedChatView({ hostId, onNewSession }: EmbedChatViewProps) {
   return (
     <A2uiProvider dispatchAction={chat.dispatchA2uiAction} executeBffAction={executeBffAction}>
       <div
-        className={cn('relative flex h-full min-h-0 flex-col', dragOver && 'ring-2 ring-primary/60')}
+        className={cn(
+          'relative flex h-full min-h-0 flex-col bg-card text-card-foreground',
+          dragOver && 'ring-2 ring-primary/60',
+        )}
         onDragOver={(e) => {
           if (!showAttachment) return;
           e.preventDefault();
@@ -381,8 +384,10 @@ export function EmbedChatView({ hostId, onNewSession }: EmbedChatViewProps) {
                       <div className="flex items-start gap-3 py-1">
                         <AssistantAvatar className="mt-0.5 h-8 w-8" />
                         <div
-                          className="max-w-[85%] space-y-1.5 rounded-2xl border border-black/5 px-3.5 py-2.5 text-xs text-muted-foreground"
-                          style={{ backgroundColor: ASSISTANT_BUBBLE_BG }}
+                          className={cn(
+                            'max-w-[85%] space-y-1.5 rounded-2xl px-3.5 py-2.5 text-xs text-muted-foreground',
+                            ASSISTANT_BUBBLE_CLASS,
+                          )}
                         >
                           <div className="flex items-center gap-2">
                             <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -406,7 +411,7 @@ export function EmbedChatView({ hostId, onNewSession }: EmbedChatViewProps) {
         </div>
 
         <div className="shrink-0 px-3 py-3">
-          <div className="w-full rounded-2xl border border-border/70 bg-white p-3 text-foreground shadow-sm">
+          <div className="w-full rounded-2xl border border-border bg-card p-3 text-foreground shadow-sm">
             <ReportCatalogBar disabled={chat.isGenerating} />
             {showAttachment ? (
               <AttachmentChips
@@ -574,10 +579,9 @@ function ChatBubble({
       <div
         className={cn(
           'rounded-2xl px-3.5 py-2.5 text-sm',
-          isUser ? 'text-white' : 'border border-black/5 text-foreground',
+          isUser ? USER_BUBBLE_CLASS : ASSISTANT_BUBBLE_CLASS,
           message.status === 'error' && 'text-destructive',
         )}
-        style={{ backgroundColor: isUser ? USER_BUBBLE_BG : ASSISTANT_BUBBLE_BG }}
       >
         {message.surfaceId ? (
           <SurfaceRenderer surfaceId={message.surfaceId} />
@@ -622,7 +626,7 @@ function ChatBubble({
     return (
       <div className="group flex items-start justify-end gap-3 py-1">
         {bubble}
-        <UserAvatar name={userLabel} className="mt-0.5 h-8 w-8 bg-[#1677FF]" />
+        <UserAvatar name={userLabel} className="mt-0.5 h-8 w-8" />
       </div>
     );
   }

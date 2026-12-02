@@ -118,7 +118,7 @@
 | 项 | 决策 |
 |----|------|
 | 仅内网 | `system` / `kb` / `agent` / `iqd` + 既有 `spm` / `imap` |
-| 不限制 | Copilot、embed、门户 `/portal`、工作台 `/task`、登录；财务 `finance` 本次不动 |
+| 不限制 | Copilot、embed、门户 `/portal`、工作台 `/task`、登录、OA `/sso`；财务 `finance` 本次不动 |
 | 区判定 | **Host 白名单**（`10.254.26.34`、`localhost`、`127.0.0.1`）；废弃 XFF 最左（可伪造） |
 | 政策源 | 仅 BFF `mis.access`：每 APP `route-prefixes` + `api-prefixes`；全局 `route-allow` |
 | 下发 | `GET /apps` 带 `routePrefixes`；`GET /api/v1/access` 带 `intranet` + `routeAllow` |

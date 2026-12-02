@@ -65,14 +65,23 @@ mis:
     phone-match-enabled: ${MIS_EMBED_PHONE_MATCH_ENABLED:true}
     # 兑换限流：同一 hostId 每分钟最大请求数（R6 防撞库）
     rate-limit-per-minute: ${MIS_EMBED_RATE_LIMIT_PER_MINUTE:60}
-    # ticket-pull 宿主（致远 A8）：docs/integration/seeyon-a8-ticket-sso.md
-    # base-url / REST 账号未配齐时 ticket-exchange 返回 40102
+    # embed CIP ticket 与 /sso tokenId 不通用，配置必须分开。docs/integration/seeyon-a8-ticket-sso.md
+    # 账号映射仍走本项目 IAM 手机号，不查 auth-service / SMP 库
     ticket-hosts:
       seeyon-a8:
         provider: seeyon
+        auth-mode: handshake
         base-url: ${MIS_EMBED_SEEYON_BASE_URL:}
         rest-username: ${MIS_EMBED_SEEYON_REST_USER:}
         rest-password: ${MIS_EMBED_SEEYON_REST_PASSWORD:}
+        connect-timeout-ms: ${MIS_EMBED_SEEYON_CONNECT_TIMEOUT_MS:5000}
+        read-timeout-ms: ${MIS_EMBED_SEEYON_READ_TIMEOUT_MS:10000}
+    sso-hosts:
+      seeyon-a8:
+        provider: seeyon
+        auth-mode: babaiban
+        base-url: ${MIS_EMBED_SEEYON_SSO_BASE_URL:${MIS_EMBED_SEEYON_BASE_URL:}}
+        babaiban-auth-path: ${MIS_EMBED_SEEYON_BABAIBAN_PATH:/seeyon/rest/babaiban/auth/{tokenId}}
         connect-timeout-ms: ${MIS_EMBED_SEEYON_CONNECT_TIMEOUT_MS:5000}
         read-timeout-ms: ${MIS_EMBED_SEEYON_READ_TIMEOUT_MS:10000}
   bff:
@@ -187,6 +196,7 @@ mis:
       - /portal
       - /task
       - /embed
+      - /sso
     apps:
       system:
         intranet-only: true

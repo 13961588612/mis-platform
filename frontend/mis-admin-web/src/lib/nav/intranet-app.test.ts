@@ -30,7 +30,7 @@ function app(partial: Partial<AppItem> & Pick<AppItem, 'code'>): AppItem {
 
 afterEach(() => {
   setAppCatalog([]);
-  setAccessPolicy({ routeAllow: ['/login', '/portal', '/task', '/embed'] });
+  setAccessPolicy({ routeAllow: ['/login', '/portal', '/task', '/embed', '/sso'] });
 });
 
 describe('intranet jump guard', () => {
@@ -65,6 +65,7 @@ describe('intranet jump guard', () => {
     expect(isIntranetPathBlocked('/portal')).toBe(false);
     expect(isIntranetPathBlocked('/task/pending')).toBe(false);
     expect(isIntranetPathBlocked('/embed/demo/chat')).toBe(false);
+    expect(isIntranetPathBlocked('/sso/seeyon-a8')).toBe(false);
     expect(appCodeFromPath('/portal')).toBeNull();
   });
 

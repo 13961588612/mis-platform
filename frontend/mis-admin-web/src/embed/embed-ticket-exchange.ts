@@ -94,12 +94,30 @@ export async function exchangeEmbedTicket(input: {
   };
 }
 
-/** 从地址栏移除 ticket（防 Referer / 历史泄漏）。 */
+/** embed CIP 只用 `ticket`，不认 tokenId / BABAIBAN_TOKEN。 */
+export function isTicketQueryKey(key: string): boolean {
+  return key.toLowerCase() === 'ticket';
+}
+
+/** 从 query 读取 CIP ticket。不认 `/sso` 的 tokenId。 */
+export function readTicketFromSearch(params: URLSearchParams): string {
+  for (const [key, value] of params.entries()) {
+    if (key.toLowerCase() !== 'ticket') continue;
+    const v = (value || '').trim();
+    if (v) return v;
+  }
+  return '';
+}
+
+/** 从地址栏移除 `ticket`（防 Referer / 历史泄漏）。 */
 export function stripTicketFromUrl(): void {
   try {
     const url = new URL(window.location.href);
-    if (!url.searchParams.has('ticket')) return;
-    url.searchParams.delete('ticket');
+    const keys = [...url.searchParams.keys()].filter(isTicketQueryKey);
+    if (keys.length === 0) return;
+    for (const key of keys) {
+      url.searchParams.delete(key);
+    }
     const qs = url.searchParams.toString();
     const next = `${url.pathname}${qs ? `?${qs}` : ''}${url.hash}`;
     window.history.replaceState({}, '', next);

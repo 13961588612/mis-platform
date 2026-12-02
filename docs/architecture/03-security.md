@@ -216,6 +216,9 @@ permission=system:user:add    POST /api/v1/users  →  需要 system:user:add
 POST /api/v1/auth/login
 POST /api/v1/auth/refresh
 GET  /api/v1/auth/captcha
+POST /api/v1/embed/identity/exchange
+POST /api/v1/embed/identity/ticket-exchange
+POST /api/v1/embed/identity/ticket-login
 GET  /actuator/health
 GET  /v3/api-docs/**
 ```

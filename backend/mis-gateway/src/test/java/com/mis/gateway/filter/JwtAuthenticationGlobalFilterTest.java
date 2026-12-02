@@ -42,6 +42,23 @@ class JwtAuthenticationGlobalFilterTest {
     }
 
     @Test
+    void ticketLoginIsWhitelisted() {
+        MockServerHttpRequest request = MockServerHttpRequest.post("/api/v1/embed/identity/ticket-login")
+                .build();
+        MockServerWebExchange exchange = MockServerWebExchange.from(request);
+        AtomicReference<ServerWebExchange> forwarded = new AtomicReference<>();
+
+        StepVerifier.create(filter.filter(exchange, ex -> {
+                    forwarded.set(ex);
+                    return Mono.empty();
+                }))
+                .verifyComplete();
+
+        assertThat(forwarded.get()).isNotNull();
+        assertThat(exchange.getResponse().getStatusCode()).isNull();
+    }
+
+    @Test
     void addsIdentityHeadersAfterVerification() {
         String token = JwtTestSupport.accessToken(1001L, 1L, 1L, 2001L, "admin");
         MockServerHttpRequest request = MockServerHttpRequest.get("/api/v1/users")

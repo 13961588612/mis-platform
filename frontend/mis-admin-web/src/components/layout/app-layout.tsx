@@ -17,6 +17,7 @@ import { useAuthStore } from '@/stores/auth-store';
 import { useAiStore } from '@/stores/ai-store';
 import { logout } from '@/lib/api/auth';
 import { destroyRemoteMicroApps } from '@/lib/nav/destroy-remote-apps';
+import { consumeSsoCopilotPending, writeCopilotExpandedFlag } from '@/lib/copilot-launch';
 import { fetchAccess, fetchApps } from '@/lib/api/platform';
 import type { AppItem } from '@/types/api';
 import { Button } from '@/components/ui/button';
@@ -201,6 +202,13 @@ export function AppLayout() {
 
   const openCommand = useCallback(() => setCmdOpen(true), []);
   useCommandPaletteHotkey(openCommand);
+
+  // OA SSO 可能先落到改密页（无 Copilot 宿主）；「稍后再改」进门户时在此补开。
+  useEffect(() => {
+    if (!consumeSsoCopilotPending()) return;
+    writeCopilotExpandedFlag(true);
+    setCopilotOpen(true);
+  }, [setCopilotOpen]);
 
   // Copilot 热键：Cmd/Ctrl+J（Cmd+K 已被导航命令面板占用）
   useEffect(() => {

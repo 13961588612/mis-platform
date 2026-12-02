@@ -163,6 +163,8 @@ sys_menu（UI 树）                    sys_menu_api              sys_api
 | `GET /api/v1/permissions/stores` | **1102**（V182） | 当前操作员权限内门店；可选 `storeType`；挂菜单 **90**（认证，permission=NULL） |
 | `GET /api/v1/access` | **9010**（V190） | 当前是否内网 Host + 全局 `routeAllow`；挂菜单 **90** |
 
+`POST /api/v1/embed/identity/exchange`、`/ticket-exchange`、`/ticket-login` **不登记 sys_api**：无 MIS JWT，BFF `excludePathPatterns` + Gateway 白名单。ticket-login 签发管理台会话（Refresh Cookie）。
+
 > **V186：** `GET|PUT|DELETE /api/v1/menus/{id}` 的 path 收窄为 `{id:[0-9]+}`，避免 `{id}` 误匹配 `router`/`permissions`/`tree`。注册表在 authOnly 与需权限规则同时命中时以权限为准，误匹配会导致无菜单管理权的用户侧栏全空。
 
 身份权限模块 API 树：顶级「权限模块」(1100) →「权限查询」(1101) → 本接口。

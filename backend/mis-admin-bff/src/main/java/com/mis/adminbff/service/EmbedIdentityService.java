@@ -1,5 +1,6 @@
 package com.mis.adminbff.service;
 
+import com.mis.adminbff.client.AuthWebClient;
 import com.mis.adminbff.client.IamWebClient;
 import com.mis.adminbff.client.model.IamRoleVO;
 import com.mis.adminbff.client.model.IamUserVO;
@@ -8,6 +9,7 @@ import com.mis.adminbff.config.EmbedIdentityProperties.TicketHostConfig;
 import com.mis.adminbff.dto.embed.EmbedExchangeRequest;
 import com.mis.adminbff.dto.embed.EmbedExchangeResponse;
 import com.mis.adminbff.dto.embed.EmbedTicketExchangeRequest;
+import com.mis.adminbff.dto.embed.TicketLoginCall;
 import com.mis.adminbff.embed.AgentExternalHost;
 import com.mis.adminbff.embed.AgentExternalIdentity;
 import com.mis.adminbff.embed.AgentExternalMapper;
@@ -32,6 +34,7 @@ import org.springframework.stereotype.Service;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 
 /**
@@ -69,6 +72,7 @@ public class EmbedIdentityService {
     private final EmbedExchangeRateLimiter rateLimiter;
     private final ObjectProvider<JwtIssuer> jwtIssuerProvider;
     private final SeeyonTicketClient seeyonTicketClient;
+    private final AuthWebClient authWebClient;
 
     public EmbedIdentityService(
             EmbedIdentityProperties properties,
@@ -78,7 +82,8 @@ public class EmbedIdentityService {
             ExternalTokenVerifier tokenVerifier,
             EmbedExchangeRateLimiter rateLimiter,
             ObjectProvider<JwtIssuer> jwtIssuerProvider,
-            SeeyonTicketClient seeyonTicketClient) {
+            SeeyonTicketClient seeyonTicketClient,
+            AuthWebClient authWebClient) {
         this.properties = properties;
         this.mapper = mapper;
         this.iamWebClient = iamWebClient;
@@ -87,6 +92,7 @@ public class EmbedIdentityService {
         this.rateLimiter = rateLimiter;
         this.jwtIssuerProvider = jwtIssuerProvider;
         this.seeyonTicketClient = seeyonTicketClient;
+        this.authWebClient = authWebClient;
     }
 
     /**
@@ -178,9 +184,59 @@ public class EmbedIdentityService {
      */
     public EmbedExchangeResponse exchangeByTicket(EmbedTicketExchangeRequest request) {
         String hostId = request.hostId() == null ? "" : request.hostId().trim();
+        String ticketFp = TicketFingerprint.of(request.ticket() == null ? "" : request.ticket());
+        long t0 = System.currentTimeMillis();
+        log.info("embed ticket-exchange start: hostId={}, ticketFp={}", hostId, ticketFp);
+
+        TicketMappedUser mapped = resolveTicketMappedUser(
+                request, properties.getTicketHosts(), false, "ticket-exchange");
+        EmbedExchangeResponse resp = finish(
+                mapped.host(), mapped.misUserId(), mapped.mappedBy(),
+                mapped.externalUserId(), mapped.phoneHash(), null);
+        log.info("embed ticket-exchange done: hostId={}, ticketFp={}, mappedBy={}, "
+                        + "mappedUserId={}, elapsedMs={}",
+                hostId, ticketFp, mapped.mappedBy(), resp.mappedUserId(), System.currentTimeMillis() - t0);
+        return resp;
+    }
+
+    /**
+     * OA 进管理台：验票映射后签发完整登录会话（Access + Refresh Cookie）。
+     * 拒绝影子账号，须命中真实 MIS 用户。
+     */
+    public AuthWebClient.IssuedSession loginByTicket(
+            EmbedTicketExchangeRequest request, TicketLoginCall call) {
+        String hostId = request.hostId() == null ? "" : request.hostId().trim();
         String ticket = request.ticket() == null ? "" : request.ticket().trim();
         String ticketFp = TicketFingerprint.of(ticket);
         long t0 = System.currentTimeMillis();
+
+        log.info("embed ticket-login start: hostId={}, ticketFp={}", hostId, ticketFp);
+        TicketMappedUser mapped = resolveTicketMappedUser(
+                request, properties.getSsoHosts(), true, "ticket-login");
+        if ("shadow".equals(mapped.mappedBy())) {
+            auditTicket(hostId, ticketFp, mapped.externalUserId(), mapped.phoneHash(),
+                    "shadow_forbidden_for_console", null);
+            throw rejectTicket(hostId, ticketFp, mapped.externalUserId(), "shadow_forbidden_for_console");
+        }
+
+        AuthWebClient.IssuedSession session = authWebClient.issueSession(
+                mapped.misUserId(), "system", "致远 Ticket 登录成功", call);
+        log.info("embed ticket-login done: hostId={}, ticketFp={}, mappedBy={}, mappedUserId={}, elapsedMs={}",
+                hostId, ticketFp, mapped.mappedBy(), mapped.misUserId(), System.currentTimeMillis() - t0);
+        return session;
+    }
+
+    /**
+     * @param babaibanRequired {@code true} = /sso tokenId（sso-hosts）；{@code false} = embed CIP ticket（ticket-hosts）
+     */
+    private TicketMappedUser resolveTicketMappedUser(
+            EmbedTicketExchangeRequest request,
+            Map<String, TicketHostConfig> hosts,
+            boolean babaibanRequired,
+            String purpose) {
+        String hostId = request.hostId() == null ? "" : request.hostId().trim();
+        String ticket = request.ticket() == null ? "" : request.ticket().trim();
+        String ticketFp = TicketFingerprint.of(ticket);
 
         if (hostId.isEmpty()) {
             throw new BusinessException(ResultCode.VALIDATION_ERROR, "缺少 hostId");
@@ -189,23 +245,26 @@ public class EmbedIdentityService {
             throw new BusinessException(ResultCode.VALIDATION_ERROR, "缺少 ticket");
         }
 
-        log.info("embed ticket-exchange start: hostId={}, ticketFp={}", hostId, ticketFp);
-
         AgentExternalHost host = mapper.findHost(hostId)
                 .orElseThrow(() -> rejectTicket(hostId, ticketFp, null, "host_not_registered"));
         if (!host.isActive()) {
             throw rejectTicket(hostId, ticketFp, host.clientId(), "host_inactive");
         }
 
-        TicketHostConfig ticketConfig = properties.getTicketHosts().get(hostId);
+        TicketHostConfig ticketConfig = hosts == null ? null : hosts.get(hostId);
         if (ticketConfig == null || !ticketConfig.isConfigured()) {
-            log.error("embed ticket-exchange host ticket config missing: hostId={}, ticketFp={}",
-                    hostId, ticketFp);
-            throw rejectTicket(hostId, ticketFp, host.clientId(), "ticket_host_not_configured");
+            log.error("embed {} host config missing: hostId={}, ticketFp={}", purpose, hostId, ticketFp);
+            throw rejectTicket(hostId, ticketFp, host.clientId(),
+                    babaibanRequired ? "sso_host_not_configured" : "ticket_host_not_configured");
+        }
+        if (ticketConfig.isBabaiban() != babaibanRequired) {
+            log.error("embed {} auth-mode mismatch: hostId={}, authMode={}, ticketFp={}",
+                    purpose, hostId, ticketConfig.getAuthMode(), ticketFp);
+            throw rejectTicket(hostId, ticketFp, host.clientId(), "ticket_auth_mode_mismatch");
         }
         if (!"seeyon".equalsIgnoreCase(ticketConfig.getProvider())) {
-            log.error("embed ticket-exchange unsupported provider: hostId={}, provider={}, ticketFp={}",
-                    hostId, ticketConfig.getProvider(), ticketFp);
+            log.error("embed {} unsupported provider: hostId={}, provider={}, ticketFp={}",
+                    purpose, hostId, ticketConfig.getProvider(), ticketFp);
             throw rejectTicket(hostId, ticketFp, host.clientId(), "ticket_provider_unsupported");
         }
 
@@ -217,22 +276,15 @@ public class EmbedIdentityService {
         String phoneHash = PhoneHash.hash(phone, properties.getSalt());
 
         log.info("embed ticket-exchange identity ok: hostId={}, ticketFp={}, externalUserId={}, "
-                        + "phoneHashPresent={}, elapsedMs={}",
+                        + "phoneHashPresent={}",
                 hostId, ticketFp, maskExternalUserId(externalUserId),
-                phoneHash != null && !phoneHash.isBlank(), System.currentTimeMillis() - t0);
+                phoneHash != null && !phoneHash.isBlank());
 
-        // ① 显式映射
         AgentExternalIdentity mapping = mapper.findIdentityMapping(hostId, externalUserId).orElse(null);
         if (mapping != null && mapping.isActive()) {
-            EmbedExchangeResponse resp = finish(
-                    host, mapping.misUserId(), "explicit", externalUserId, phoneHash, null);
-            log.info("embed ticket-exchange done: hostId={}, ticketFp={}, mappedBy=explicit, "
-                            + "mappedUserId={}, elapsedMs={}",
-                    hostId, ticketFp, resp.mappedUserId(), System.currentTimeMillis() - t0);
-            return resp;
+            return new TicketMappedUser(host, mapping.misUserId(), "explicit", externalUserId, phoneHash);
         }
 
-        // ② 手机号匹配（一期主路径）
         if (properties.isPhoneMatchEnabled() && phone != null && !phone.isBlank() && host.tenantId() != null) {
             List<IamUserVO> users = iamWebClient.findNormalUsersByPhone(host.tenantId(), phone);
             if (users.size() > 1) {
@@ -241,29 +293,28 @@ public class EmbedIdentityService {
             }
             if (users.size() == 1) {
                 IamUserVO user = users.get(0);
-                EmbedExchangeResponse resp = finish(
-                        host, parseUserId(user.id()), "phone", externalUserId, phoneHash, null);
-                log.info("embed ticket-exchange done: hostId={}, ticketFp={}, mappedBy=phone, "
-                                + "mappedUserId={}, elapsedMs={}",
-                        hostId, ticketFp, resp.mappedUserId(), System.currentTimeMillis() - t0);
-                return resp;
+                return new TicketMappedUser(host, parseUserId(user.id()), "phone", externalUserId, phoneHash);
             }
             auditTicket(hostId, ticketFp, externalUserId, phoneHash, "phone_not_found", null);
             throw rejectTicket(hostId, ticketFp, externalUserId, "phone_not_found");
         }
 
-        // ③ 影子账号
         if (host.shadowMisUserId() != null && !host.shadowMisUserId().isBlank()) {
-            EmbedExchangeResponse resp = finish(
-                    host, parseUserId(host.shadowMisUserId()), "shadow", externalUserId, phoneHash, null);
-            log.info("embed ticket-exchange done: hostId={}, ticketFp={}, mappedBy=shadow, "
-                            + "mappedUserId={}, elapsedMs={}",
-                    hostId, ticketFp, resp.mappedUserId(), System.currentTimeMillis() - t0);
-            return resp;
+            return new TicketMappedUser(
+                    host, parseUserId(host.shadowMisUserId()), "shadow", externalUserId, phoneHash);
         }
 
         auditTicket(hostId, ticketFp, externalUserId, phoneHash, "unmapped", null);
         throw rejectTicket(hostId, ticketFp, externalUserId, "unmapped");
+    }
+
+    private record TicketMappedUser(
+            AgentExternalHost host,
+            Long misUserId,
+            String mappedBy,
+            String externalUserId,
+            String phoneHash
+    ) {
     }
 
     // ============================================================================
@@ -414,6 +465,8 @@ public class EmbedIdentityService {
         boolean ticketInvalid = "host_not_registered".equals(reason)
                 || "host_inactive".equals(reason)
                 || "ticket_host_not_configured".equals(reason)
+                || "sso_host_not_configured".equals(reason)
+                || "ticket_auth_mode_mismatch".equals(reason)
                 || "ticket_provider_unsupported".equals(reason);
         if (ticketInvalid) {
             return new BusinessException(AgentOpsErrorCodes.EMBED_TICKET_INVALID, "外部 ticket 无效");

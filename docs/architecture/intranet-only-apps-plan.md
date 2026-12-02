@@ -32,7 +32,7 @@
 | D-2 | **区判定 = Host 白名单**（读 `X-Forwarded-Host`，回退 `Host`），不看 XFF / Prefix |
 | D-8 | 内网 Host：`10.254.26.34`、`localhost`、`127.0.0.1`、`::1` |
 | D-3 | 每 APP 配 `route-prefixes`（前端路由）+ `api-prefixes`（BFF API） |
-| D-4 | **全局** `route-allow`：`/login`、`/portal`、`/task`、`/embed` 永不拦截 |
+| D-4 | **全局** `route-allow`：`/login`、`/portal`、`/task`、`/embed`、`/sso` 永不拦截 |
 | D-5 | 命中某 APP `api-prefixes` 后再用该 APP 的 `api-allow` 放行（主要是 system 的门户壳接口） |
 | D-6 | SPM / IMAP 从硬编码 `mis.spm.intranet-only` 迁入 `mis.access.apps`，消除伪造 XFF 绕过 |
 | D-7 | 不改 ssl nginx；不加 `sys_app.intranet_only` 列（本轮） |
@@ -90,6 +90,7 @@ mis.access:
     - /portal
     - /task
     - /embed
+    - /sso
   apps:
     system:
       intranet-only: true
@@ -208,7 +209,7 @@ SPM/IMAP Controller 内重复的 IP 判断删除，统一走过滤器，避免�
 
 | 层 | 路径 |
 |----|------|
-| 前端 `route-allow` | `/login`、`/portal`、`/task`、`/embed` |
+| 前端 `route-allow` | `/login`、`/portal`、`/task`、`/embed`、`/sso` |
 | API（不配进任何 `api-prefixes`） | `/api/v1/auth/**`、`/api/v1/ai/**`、`/api/v1/ai-reports/**`、`/api/v1/embed/**`、`/api/v1/tasks/**`、消息、财务、对账 |
 | Gateway（本方案不改） | `/api/events`、`/api/messages`、`/ws/chat` |
 

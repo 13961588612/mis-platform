@@ -214,7 +214,7 @@ GET /api/v1/access
 登录即可（authOnly，sys_api **9010**）。`intranet` 由 `X-Forwarded-Host`（回退 `Host`）是否落在 `mis.access.intranet-hosts` 决定，**不**看 XFF。
 
 ```json
-{ "intranet": true, "routeAllow": ["/login", "/portal", "/task", "/embed"] }
+{ "intranet": true, "routeAllow": ["/login", "/portal", "/task", "/embed", "/sso"] }
 ```
 
 计划：[intranet-only-apps-plan.md](../architecture/intranet-only-apps-plan.md)

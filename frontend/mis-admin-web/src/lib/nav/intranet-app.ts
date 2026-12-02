@@ -8,7 +8,7 @@ export const INTRANET_ONLY_LABEL = '仅内网访问';
 export const INTRANET_ONLY_HINT = '该应用仅限内网访问，请在公司网络或 VPN 下打开';
 
 /** 与 BFF 默认 route-allow 一致；GET /access 成功后覆盖。 */
-const DEFAULT_ROUTE_ALLOW = ['/login', '/portal', '/task', '/embed'];
+const DEFAULT_ROUTE_ALLOW = ['/login', '/portal', '/task', '/embed', '/sso'];
 
 let catalog: AppItem[] = [];
 let routeAllow: string[] = [...DEFAULT_ROUTE_ALLOW];
