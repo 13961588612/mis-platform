@@ -154,6 +154,7 @@ public class SnapshotParser {
                 continue;
             }
             c.rowFilter = loadRowFilter(c.dsCode);
+            c.checkFilter = RowFilter.parse(cfg.path("filter"));
             result.put(alias, c);
             spec.consumes.add(c);
             if ("time_window".equals(c.mode)) {
@@ -206,6 +207,19 @@ public class SnapshotParser {
                 }
             } else if (skipNode != null && skipNode.isBoolean() && skipNode.asBoolean()) {
                 cfg.emptyKeySkipDs.addAll(cfg.datasets);
+            }
+        }
+
+        // 忽略单边：config_json 支持 {"ignore_unmatched": ["alias", ...]}——该数据集配不上时不产单边差异
+        if (emptyKeyCfg != null && emptyKeyCfg.isObject()) {
+            JsonNode ignoreNode = emptyKeyCfg.get("ignore_unmatched");
+            if (ignoreNode != null && ignoreNode.isArray()) {
+                for (JsonNode alias : ignoreNode) {
+                    ConfigSnapshot.DsConsume c = consumeByAlias.get(alias.asText());
+                    if (c != null) {
+                        cfg.ignoreUnmatchedDs.add(c.dsCode);
+                    }
+                }
             }
         }
 

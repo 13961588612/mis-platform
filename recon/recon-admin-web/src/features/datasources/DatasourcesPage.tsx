@@ -662,6 +662,12 @@ export function DatasourcesPage() {
       toast.warning('无法从 SQL 解析列（SELECT * 或不支持的结构），字段映射保持不变');
       return;
     }
+    const existing = form.rows.filter((r) => r.source.trim() || r.name.trim());
+    if (existing.length > 0 && !window.confirm(
+      `将从 SQL 重建字段映射：现有 ${existing.length} 行（含注释、敏感标记）会被覆盖，确定继续？`,
+    )) {
+      return;
+    }
     const rows: FieldRow[] = uniq.map((c) => ({ source: c, name: c, annotation: '', is_sensitive: false }));
     setForm((f) => ({ ...f, rows }));
     toast.success(`已从 SQL 解析 ${rows.length} 列，请在表格中补充注释/敏感标记`);
@@ -784,14 +790,16 @@ export function DatasourcesPage() {
                           <Play className="h-4 w-4 text-primary" />
                         </Button>
                       </PermissionGate>
-                      <Button
-                        variant="ghost"
-                        size="icon"
-                        title="全部删除重拉（重建数据源，清空台账/水位/差异后全量重拉）"
-                        onClick={() => openRebuild(row)}
-                      >
-                        <RotateCcw className="h-4 w-4 text-warning" />
-                      </Button>
+                      <PermissionGate permission={P.DATASOURCE.DELETE}>
+                        <Button
+                          variant="ghost"
+                          size="icon"
+                          title="全部删除重拉（重建数据源，清空台账/水位/差异后全量重拉）"
+                          onClick={() => openRebuild(row)}
+                        >
+                          <RotateCcw className="h-4 w-4 text-warning" />
+                        </Button>
+                      </PermissionGate>
                       <Button variant="ghost" size="icon" title="编辑" onClick={() => openEdit(row)}>
                         <Pencil className="h-4 w-4" />
                       </Button>
@@ -1106,109 +1114,6 @@ export function DatasourcesPage() {
                     </div>
                   </>
                 )}
-                {/* 行过滤条件（数据源级）：命中即排除出对账数据集，台账仍保留 */}
-                <div className="space-y-2 rounded-md border border-dashed bg-muted/20 p-3">
-                  <div className="flex items-center justify-between">
-                    <FieldLabel
-                      hint="命中条件的行不参与对账（台账照常落库，审计完整）。典型场景：已取消/作废的流水（如 cancel_time 有值）。多条之间为或（任一命中即排除）。字段用源字段名。"
-                    >
-                      行过滤条件 row_filter（可选）
-                    </FieldLabel>
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="sm"
-                      className="h-6 text-[12px]"
-                      onClick={() =>
-                        setForm((f) => ({
-                          ...f,
-                          row_filters: [...f.row_filters, { field: '', op: 'not_null', value: '' }],
-                        }))
-                      }
-                    >
-                      <Plus className="mr-1 h-3 w-3" /> 添加条件
-                    </Button>
-                  </div>
-                  {form.row_filters.length === 0 ? (
-                    <p className="text-[12px] text-muted-foreground">未配置 —— 全部行参与对账</p>
-                  ) : (
-                    <div className="space-y-1.5">
-                      {form.row_filters.map((rf, i) => (
-                        <div key={i} className="flex items-center gap-2">
-                          <div className="flex-1">
-                            <Input
-                              className="h-8 font-mono text-[12px]"
-                              list="row-filter-field-options"
-                              placeholder="源字段名（如 cancel_time）"
-                              value={rf.field}
-                              onChange={(e) =>
-                                setForm((f) => ({
-                                  ...f,
-                                  row_filters: f.row_filters.map((x, k) =>
-                                    k === i ? { ...x, field: e.target.value } : x,
-                                  ),
-                                }))
-                              }
-                            />
-                          </div>
-                          <datalist id="row-filter-field-options">
-                            {fieldSourceOptions.map((s) => (
-                              <option key={s} value={s} />
-                            ))}
-                          </datalist>
-                          <select
-                            className="flex h-8 w-32 rounded-md border border-input bg-card px-2 text-[12px]"
-                            value={rf.op}
-                            onChange={(e) =>
-                              setForm((f) => ({
-                                ...f,
-                                row_filters: f.row_filters.map((x, k) =>
-                                  k === i ? { ...x, op: e.target.value } : x,
-                                ),
-                              }))
-                            }
-                          >
-                            <option value="not_null">不为空</option>
-                            <option value="is_null">为空</option>
-                            <option value="eq">等于</option>
-                            <option value="ne">不等于</option>
-                          </select>
-                          {rf.op === 'eq' || rf.op === 'ne' ? (
-                            <Input
-                              className="h-8 w-40 font-mono text-[12px]"
-                              placeholder="比较值"
-                              value={rf.value}
-                              onChange={(e) =>
-                                setForm((f) => ({
-                                  ...f,
-                                  row_filters: f.row_filters.map((x, k) =>
-                                    k === i ? { ...x, value: e.target.value } : x,
-                                  ),
-                                }))
-                              }
-                            />
-                          ) : (
-                            <div className="w-40" />
-                          )}
-                          <Button
-                            type="button"
-                            variant="ghost"
-                            size="sm"
-                            className="h-8 w-8 p-0"
-                            onClick={() =>
-                              setForm((f) => ({ ...f, row_filters: f.row_filters.filter((_, k) => k !== i) }))
-                            }
-                          >
-                            <Trash2 className="h-3.5 w-3.5" />
-                          </Button>
-                        </div>
-                      ))}
-                      <p className="text-[11px] text-muted-foreground">
-                        常用示例：cancel_time「不为空」→ 已取消流水不参与对账；历史差异若因锚点被过滤会自动关闭（不再挂账）
-                      </p>
-                    </div>
-                  )}
-                </div>
               </TabsContent>
 
               {/* ---------- 字段映射（表格编辑器 + 生成器） ---------- */}
@@ -1343,6 +1248,110 @@ export function DatasourcesPage() {
                         </option>
                       ))}
                     </select>
+                  )}
+                </div>
+
+                {/* 行过滤条件（数据源级）：字段取自上方字段映射的源字段；命中即排除出对账数据集，台账仍保留 */}
+                <div className="space-y-2 rounded-md border border-dashed bg-muted/20 p-3">
+                  <div className="flex items-center justify-between">
+                    <FieldLabel
+                      hint="字段用上方字段映射里的源字段名。命中条件的行不参与对账（台账照常落库，审计完整）。典型场景：已取消/作废的流水（如 cancel_time 有值）。多条之间为或（任一命中即排除）。"
+                    >
+                      行过滤条件 row_filter（可选，命中即排除——与检查级「行筛选」方向相反）
+                    </FieldLabel>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      className="h-6 text-[12px]"
+                      onClick={() =>
+                        setForm((f) => ({
+                          ...f,
+                          row_filters: [...f.row_filters, { field: '', op: 'not_null', value: '' }],
+                        }))
+                      }
+                    >
+                      <Plus className="mr-1 h-3 w-3" /> 添加条件
+                    </Button>
+                  </div>
+                  {form.row_filters.length === 0 ? (
+                    <p className="text-[12px] text-muted-foreground">未配置 —— 全部行参与对账</p>
+                  ) : (
+                    <div className="space-y-1.5">
+                      {form.row_filters.map((rf, i) => (
+                        <div key={i} className="flex items-center gap-2">
+                          <div className="flex-1">
+                            <Input
+                              className="h-8 font-mono text-[12px]"
+                              list="row-filter-field-options"
+                              placeholder="源字段名（如 cancel_time）"
+                              value={rf.field}
+                              onChange={(e) =>
+                                setForm((f) => ({
+                                  ...f,
+                                  row_filters: f.row_filters.map((x, k) =>
+                                    k === i ? { ...x, field: e.target.value } : x,
+                                  ),
+                                }))
+                              }
+                            />
+                          </div>
+                          <datalist id="row-filter-field-options">
+                            {fieldSourceOptions.map((s) => (
+                              <option key={s} value={s} />
+                            ))}
+                          </datalist>
+                          <select
+                            className="flex h-8 w-32 rounded-md border border-input bg-card px-2 text-[12px]"
+                            value={rf.op}
+                            onChange={(e) =>
+                              setForm((f) => ({
+                                ...f,
+                                row_filters: f.row_filters.map((x, k) =>
+                                  k === i ? { ...x, op: e.target.value } : x,
+                                ),
+                              }))
+                            }
+                          >
+                            <option value="not_null">不为空</option>
+                            <option value="is_null">为空</option>
+                            <option value="eq">等于</option>
+                            <option value="ne">不等于</option>
+                          </select>
+                          {rf.op === 'eq' || rf.op === 'ne' ? (
+                            <Input
+                              className="h-8 w-40 font-mono text-[12px]"
+                              placeholder="比较值"
+                              value={rf.value}
+                              onChange={(e) =>
+                                setForm((f) => ({
+                                  ...f,
+                                  row_filters: f.row_filters.map((x, k) =>
+                                    k === i ? { ...x, value: e.target.value } : x,
+                                  ),
+                                }))
+                              }
+                            />
+                          ) : (
+                            <div className="w-40" />
+                          )}
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="sm"
+                            className="h-8 w-8 p-0"
+                            onClick={() =>
+                              setForm((f) => ({ ...f, row_filters: f.row_filters.filter((_, k) => k !== i) }))
+                            }
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </Button>
+                        </div>
+                      ))}
+                      <p className="text-[11px] text-muted-foreground">
+                        常用示例：cancel_time「不为空」→ 已取消流水不参与对账；历史差异若因锚点被过滤会自动关闭（不再挂账）
+                      </p>
+                    </div>
                   )}
                 </div>
               </TabsContent>

@@ -215,7 +215,7 @@ public class ReconRunner {
             merge(dataset, matchedIndexService.restoreFromIndex(scenario.scenarioCode, check.checkName, "-", incrHashes));
         }
         merge(dataset, poolService.openAndRestore(scenario.scenarioCode, check.checkName,
-                scenario.poolMaxAgeDays, filterByDs(check)));
+                scenario.poolMaxAgeDays, includeByDs(check), excludeByDs(check), ignoreByDs(check)));
 
         VerdictService.Stats stats;
         if ("sum_check".equals(check.strategy)) {
@@ -226,6 +226,7 @@ public class ReconRunner {
             stats = runCustomCheck(scenario, check, dataset);
         } else {
             MatchResult result = matchEngine.match(check.match, dataset);
+            result = dropIgnoredUnmatched(check, result);
             long emptyKey = result.getAnomalies().stream().filter(a -> "empty_key".equals(a.getReason())).count();
             log.info("recon check match: scenario={} check={} dataset={} pairs={} unmatchedLeft={} unmatchedRight={} anomalies={}(emptyKey={})",
                     scenario.scenarioCode, check.checkName,
@@ -247,8 +248,19 @@ public class ReconRunner {
         return stats;
     }
 
-    /** ds_code → 行过滤条件（数据源 fetch_config_json.row_filter） */
-    private Map<String, List<RowFilter>> filterByDs(ConfigSnapshot.CheckSpec check) {
+    /** ds_code → 检查级保留条件（consume_json.{alias}.filter，命中即保留） */
+    private Map<String, List<RowFilter>> includeByDs(ConfigSnapshot.CheckSpec check) {
+        Map<String, List<RowFilter>> map = new HashMap<>();
+        for (ConfigSnapshot.DsConsume c : check.consumes) {
+            if (c.checkFilter != null && !c.checkFilter.isEmpty()) {
+                map.put(c.dsCode, c.checkFilter);
+            }
+        }
+        return map;
+    }
+
+    /** ds_code → 数据源级排除条件（fetch_config_json.row_filter，命中即排除） */
+    private Map<String, List<RowFilter>> excludeByDs(ConfigSnapshot.CheckSpec check) {
         Map<String, List<RowFilter>> map = new HashMap<>();
         for (ConfigSnapshot.DsConsume c : check.consumes) {
             if (c.rowFilter != null && !c.rowFilter.isEmpty()) {
@@ -258,14 +270,46 @@ public class ReconRunner {
         return map;
     }
 
-    /** 行过滤：命中数据源 row_filter 的行不进入对账数据集（台账保留，审计不受影响） */
+    /** 忽略单边的数据源集合（match_rule.config_json.ignore_unmatched） */
+    private Set<String> ignoreByDs(ConfigSnapshot.CheckSpec check) {
+        return check.match == null || check.match.ignoreUnmatchedDs == null
+                ? Set.of() : check.match.ignoreUnmatchedDs;
+    }
+
+    /** 丢弃被忽略数据集的单边差异（该侧仍正常参与匹配与比较，只是配不上时不报） */
+    private MatchResult dropIgnoredUnmatched(ConfigSnapshot.CheckSpec check, MatchResult result) {
+        Set<String> ignore = ignoreByDs(check);
+        if (ignore.isEmpty() || result == null) {
+            return result;
+        }
+        result.setUnmatchedLeft(withoutDs(result.getUnmatchedLeft(), ignore));
+        result.setUnmatchedRight(withoutDs(result.getUnmatchedRight(), ignore));
+        return result;
+    }
+
+    private List<LedgerRow> withoutDs(List<LedgerRow> rows, Set<String> ignore) {
+        if (rows == null || rows.isEmpty()) {
+            return rows;
+        }
+        List<LedgerRow> kept = new ArrayList<>(rows.size());
+        for (LedgerRow r : rows) {
+            if (!ignore.contains(r.getDsCode())) {
+                kept.add(r);
+            }
+        }
+        return kept;
+    }
+
+    /** 行过滤：先按检查级筛选保留，再剔除命中数据源 row_filter 的行（台账保留，审计不受影响） */
     private List<LedgerRow> applyRowFilter(ConfigSnapshot.DsConsume c, List<LedgerRow> rows) {
-        if (c.rowFilter == null || c.rowFilter.isEmpty() || rows.isEmpty()) {
+        boolean hasInclude = c.checkFilter != null && !c.checkFilter.isEmpty();
+        boolean hasExclude = c.rowFilter != null && !c.rowFilter.isEmpty();
+        if ((!hasInclude && !hasExclude) || rows.isEmpty()) {
             return rows;
         }
         List<LedgerRow> kept = new ArrayList<>(rows.size());
         for (LedgerRow row : rows) {
-            if (!RowFilter.hit(c.rowFilter, row.getRecordData())) {
+            if (RowFilter.visible(c.checkFilter, c.rowFilter, row.getRecordData())) {
                 kept.add(row);
             }
         }
@@ -328,7 +372,7 @@ public class ReconRunner {
                 scenario.scenarioCode, check.checkName, check.customClass,
                 result.pairCount(), result.getUnmatchedLeft().size(), result.getUnmatchedRight().size(),
                 result.anomalyCount());
-        return verdictService.apply(scenario, check, result, dsAlias);
+        return verdictService.apply(scenario, check, dropIgnoredUnmatched(check, result), dsAlias);
     }
 
     /**

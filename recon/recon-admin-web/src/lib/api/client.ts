@@ -62,7 +62,10 @@ const instance = axios.create({
 
 // 注入平台 JWT；无令牌时不携带（recon-service 未加认证时后端不校验）
 instance.interceptors.request.use((config) => {
-  config.baseURL = `${platformApiV1Base()}/recon`;
+  // 默认走本应用 recon 前缀；调用方显式传 baseURL（如平台 /menus/permissions）时不得覆盖
+  if (!config.baseURL) {
+    config.baseURL = `${platformApiV1Base()}/recon`;
+  }
   if (authToken) {
     config.headers.Authorization = `Bearer ${authToken}`;
   }

@@ -33,6 +33,9 @@ const TIER_TPL: JsonParamTemplate[] = [
   },
 ];
 
+/** 仅支持非金额比较的方式：金额模式只做相等+容差，这些方式下必须关闭金额语义 */
+const PLAIN_ONLY_MODES: CompareMode[] = ['string', 'lte', 'gte', 'lt', 'gt', 'contains', 'regex'];
+
 const COMPARE_MODES: { value: CompareMode; label: string }[] = [
   { value: 'equal', label: '相等 equal' },
   { value: 'custom', label: '自定义比较 custom' },
@@ -449,7 +452,13 @@ export function CompareFormTabC({
                     </Label>
                     <Select
                       value={r.compare_mode}
-                      onValueChange={(v) => setRule(i, { compare_mode: v as CompareMode })}
+                      onValueChange={(v) => {
+                        const mode = v as CompareMode;
+                        // 切到 lte/gte/lt/gt/contains/regex 时自动关闭金额语义，避免保存后 compare_mode 被后端忽略
+                        setRule(i, PLAIN_ONLY_MODES.includes(mode)
+                          ? { compare_mode: mode, is_amount: false }
+                          : { compare_mode: mode });
+                      }}
                     >
                       <SelectTrigger>
                         <SelectValue />
@@ -581,9 +590,11 @@ export function CompareFormTabC({
                           <p className="text-[11px] text-muted-foreground">右侧数据源未配置字段映射，可手输</p>
                         )}
                       </div>
+                      {r.compare_mode === 'equal' && (
                       <div className="space-y-1">
                         <Label className="text-[12px]">
                           容差 <span className="en">tolerance</span>
+                          {r.is_amount && <span className="f-note ml-1">单位：分</span>}
                         </Label>
                         <div className="flex gap-2">
                           <Select value={r.tolerance_type} onValueChange={(v) => setRule(i, { tolerance_type: v as TolType })}>
@@ -601,13 +612,14 @@ export function CompareFormTabC({
                           {r.tolerance_type !== 'null' && (
                             <Input
                               className="w-24 font-mono"
-                              placeholder="值"
+                              placeholder={r.is_amount ? '分' : '值'}
                               value={r.tolerance_value}
                               onChange={(e) => setRule(i, { tolerance_value: e.target.value })}
                             />
                           )}
                         </div>
                       </div>
+                      )}
                       <div className="space-y-1">
                         <Label className="text-[12px]">
                           值归一 <span className="en">value_transform</span>
@@ -634,7 +646,8 @@ export function CompareFormTabC({
                       <input
                         id={`amount-${r.key}`}
                         type="checkbox"
-                        className="h-4 w-4 rounded border-input"
+                        className="h-4 w-4 rounded border-input disabled:cursor-not-allowed disabled:opacity-50"
+                        disabled={PLAIN_ONLY_MODES.includes(r.compare_mode)}
                         checked={r.is_amount}
                         onChange={(e) =>
                           setRule(i, e.target.checked ? { is_amount: true, diff_unit: 'none' } : { is_amount: false })
@@ -642,7 +655,11 @@ export function CompareFormTabC({
                       />
                       <label htmlFor={`amount-${r.key}`} className="cursor-pointer">
                         金额字段 <span className="en">is_amount</span>
-                        <span className="f-note ml-1">按「分」存储，UI 显示 ¥ 元；开启后做金额容差与态转换（与积分差额互斥）</span>
+                        <span className="f-note ml-1">
+                          {PLAIN_ONLY_MODES.includes(r.compare_mode)
+                            ? '当前比较方式仅支持非金额比较，金额语义已关闭（需要金额容差请把比较方式改为「相等」）'
+                            : '按「分」存储，UI 显示 ¥ 元；开启后做金额容差与态转换（与积分差额互斥）'}
+                        </span>
                       </label>
                     </div>
                     <div className="mt-1 flex items-center gap-2 text-[13px]">

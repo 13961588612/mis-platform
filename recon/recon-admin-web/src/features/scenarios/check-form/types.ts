@@ -4,12 +4,20 @@ import type { ReconCheck, MatchRule, CompareRule } from '@/types/api';
 
 export type ConsumeMode = 'incremental' | 'time_window';
 
+/** 检查级行筛选条件（保留语义：命中才参与本次对账；未配置=全部保留） */
+export interface RowFilterItem {
+  field: string;
+  op: string; // not_null / is_null / eq / ne
+  value?: string;
+}
+
 /** Tab A 消费清单行（数据源清单唯一入口；time_field 只读自数据源声明） */
 export interface ConsumeRow {
   key: string;          // 本地 uid，新增/删除定位用
   ds_code: string;      // 下拉选择数据源；别名恒 = ds_code（不再手输 alias，杜绝空匹配键）
   mode: ConsumeMode;    // 全 check 一致（A-R2-04），任一行动作同步所有行
   time_field?: string;  // 只读展示：取自 ReconDatasource.time_field（"取自数据源声明"）
+  filter?: RowFilterItem[]; // 检查级行筛选；空/未配置 = 该数据源全部行参与
 }
 
 /* ---------------- 汇总窗口 ---------------- */
@@ -91,25 +99,69 @@ export function tabAFromCheck(c: ReconCheck): TabAState {
   let window: SummaryWindowState | null = null;
   try {
     const obj = JSON.parse(c.consume_json || '{}') as Record<string, ConsumeRow & { start?: string; end?: string }>;
-    rows = Object.entries(obj).map(([, cfg]) => ({
+    const parsed: ConsumeRow[] = Object.entries(obj).map(([, cfg]) => ({
       key: nextKey(),
       ds_code: cfg.ds_code ?? '',
       mode: cfg.mode === 'time_window' ? 'time_window' : 'incremental',
       time_field: cfg.time_field,
+      filter: (cfg.filter ?? []).map((x) => ({ field: x.field ?? '', op: x.op ?? 'eq', value: x.value ?? '' })),
     }));
+    // consume_json 落的是 MySQL JSON 列，键顺序会被数据库重排；左右角色（第1行=左）以 datasets_json 数组顺序为准
+    let order: string[] = [];
+    try {
+      const arr = JSON.parse(c.match_rule?.datasets_json || '[]');
+      if (Array.isArray(arr)) order = arr.map(String);
+    } catch {
+      order = [];
+    }
+    if (order.length) {
+      const byDs = new Map(parsed.map((r) => [r.ds_code, r]));
+      const ordered = order.map((ds) => byDs.get(ds)).filter((r): r is ConsumeRow => !!r);
+      const rest = parsed.filter((r) => !order.includes(r.ds_code));
+      rows = [...ordered, ...rest];
+    } else {
+      rows = parsed;
+    }
     const tw = rows.find((r) => r.mode === 'time_window');
     if (tw) {
       const twEntry = Object.entries(obj).find(([, cfg]) => cfg.mode === 'time_window');
       const start = twEntry?.[1].start ?? '';
       const end = twEntry?.[1].end ?? '';
-      // 已有 start/end 为绝对时间串（无占位符）→ 归为绝对窗口，否则按相对默认
+      // 已有 start/end 为绝对时间串（无占位符）→ 归为绝对窗口；相对表达式尽量原样还原，避免打开即被改写
       const isAbsolute = start !== '' && !start.includes('{') && !end.includes('{');
+      let preset: RelativePreset = 'yesterday';
+      let customDays = 0;
+      let matchedRelative = false;
+      if (!isAbsolute && start) {
+        for (const [k, p] of Object.entries(RELATIVE_PRESETS)) {
+          if (p.start === start && p.end === end) {
+            preset = k as RelativePreset;
+            matchedRelative = true;
+            break;
+          }
+        }
+        const m = start.match(/^\{recon_time\}-(\d+)d$/);
+        if (!matchedRelative && m && end === '{recon_time}') {
+          customDays = Number(m[1]);
+          matchedRelative = true;
+        }
+      }
       window = {
         ...EMPTY_SUMMARY,
         kind: isAbsolute ? 'absolute' : 'relative',
+        relative: { preset, customDays },
         absolute: { start, end },
       };
-      Object.assign(window, deriveWindowExpr(window));
+      if (isAbsolute) {
+        window.startExpr = start;
+        window.endExpr = end;
+      } else if (matchedRelative || !start) {
+        Object.assign(window, deriveWindowExpr(window));
+      } else {
+        // 无法识别的相对表达式：原样保留，不做派生（用户自定义写法不被覆盖）
+        window.startExpr = start;
+        window.endExpr = end;
+      }
     }
   } catch {
     rows = [];
@@ -126,9 +178,9 @@ export function buildTabAPayload(s: TabAState): {
   windowEnd: string | undefined;
   datasets_json: string; // 收敛口径 2.0：匹配清单自动 = 消费清单全量
   } {
-  const consume: Record<string, Record<string, string | undefined>> = {};
+  const consume: Record<string, Record<string, unknown>> = {};
   for (const r of s.rows) {
-    const row: Record<string, string | undefined> = {
+    const row: Record<string, unknown> = {
       ds_code: r.ds_code,
       mode: r.mode,
       time_field: r.time_field,
@@ -136,6 +188,14 @@ export function buildTabAPayload(s: TabAState): {
     if (r.mode === 'time_window' && s.window) {
       row.start = s.window.startExpr;
       row.end = s.window.endExpr;
+    }
+    const filters = (r.filter ?? []).filter((x) => x.field.trim() && x.op);
+    if (filters.length > 0) {
+      row.filter = filters.map((x) => ({
+        field: x.field.trim(),
+        op: x.op,
+        ...(x.op === 'eq' || x.op === 'ne' ? { value: x.value ?? '' } : {}),
+      }));
     }
     consume[r.ds_code] = row;
   }
@@ -261,6 +321,8 @@ export interface TabBState {
   multiRows: MultiRowModeRow[];
   /** 空匹配键跳过：勾选的数据集别名（落库 config_json → empty_key_skip） */
   emptyKeySkip: string[];
+  /** 忽略单边差异：勾选的数据集别名（该侧配不上时不报；落库 config_json → ignore_unmatched） */
+  ignoreUnmatched: string[];
   /** 自定义类全限定类名（strategy=custom / custom_check 必填，落库 custom_class） */
   customClass: string;
   /** 自定义参数 JSON 原文（可选；除 class 外的键值原样传入实现类，落库 config_json） */
@@ -273,6 +335,7 @@ export const EMPTY_TAB_B: TabBState = {
   transforms: [],
   multiRows: [],
   emptyKeySkip: [],
+  ignoreUnmatched: [],
   customClass: '',
   configJson: '',
 };
@@ -280,7 +343,7 @@ export const EMPTY_TAB_B: TabBState = {
 /** MatchRule → Tab B 状态（编辑回显；match_rule 可能缺失/为空） */
 export function tabBFromMatch(m?: MatchRule | null): TabBState {
   if (!m) {
-    return { strategy: 'exact_key', keyTemplates: [], transforms: [], multiRows: [], emptyKeySkip: [], customClass: '', configJson: '' };
+    return { strategy: 'exact_key', keyTemplates: [], transforms: [], multiRows: [], emptyKeySkip: [], ignoreUnmatched: [], customClass: '', configJson: '' };
   }
   const customClass = m.custom_class ?? '';
   const configJson = m.config_json ?? '';
@@ -331,12 +394,22 @@ export function tabBFromMatch(m?: MatchRule | null): TabBState {
   } catch {
     emptyKeySkip = [];
   }
+  let ignoreUnmatched: string[] = [];
+  try {
+    const o = JSON.parse(m.config_json || '{}') as { ignore_unmatched?: unknown };
+    if (Array.isArray(o.ignore_unmatched)) {
+      ignoreUnmatched = o.ignore_unmatched.map(String);
+    }
+  } catch {
+    ignoreUnmatched = [];
+  }
   return {
     strategy: (['exact_key', 'composite_key', 'sum_check', 'custom', 'custom_check'].includes(m.strategy) ? m.strategy : 'exact_key'),
     keyTemplates,
     transforms,
     multiRows,
     emptyKeySkip,
+    ignoreUnmatched,
     customClass,
     configJson,
   };
@@ -403,6 +476,7 @@ export function buildTabBPayload(s: TabBState, current: MatchRule): MatchRule {
   };
   const cfg: Record<string, unknown> = {};
   if (s.emptyKeySkip.length) cfg.empty_key_skip = s.emptyKeySkip;
+  if (s.ignoreUnmatched.length) cfg.ignore_unmatched = s.ignoreUnmatched;
   if (Object.keys(cfg).length) match.config_json = JSON.stringify(cfg);
   return match;
 }
@@ -534,16 +608,19 @@ export function tabCFromCompare(c?: CompareRule | null): TabCState {
         });
         return;
       }
+      const compareMode = (['equal', 'custom', 'string', 'lte', 'gte', 'lt', 'gt', 'contains', 'regex'].includes(r.compare_mode)
+        ? r.compare_mode : 'equal') as CompareMode;
+      // 金额语义只支持相等+容差；lte 等比较方式下自动取消金额标记（后端不会读取 compare_mode）
+      const plainOnly = ['string', 'lte', 'gte', 'lt', 'gt', 'contains', 'regex'].includes(compareMode);
       rules.push({
         key: nextKey(),
         name: r.name ?? '',
         left_field: r.left_field ?? '',
         right_field: r.right_field ?? '',
-        compare_mode: (['equal', 'custom', 'string', 'lte', 'gte', 'lt', 'gt', 'contains', 'regex'].includes(r.compare_mode)
-          ? r.compare_mode : 'equal'),
+        compare_mode: compareMode,
         tolerance_type: tolType,
         tolerance_value: tolType !== 'null' && tol.value != null ? String(tol.value) : '',
-        is_amount: !!r.is_amount,
+        is_amount: !!r.is_amount && !plainOnly,
         value_transform: (['none', 'trim_comma', 'trim', 'uppercase', 'trim_space', 'lower', 'abs'].includes(r.value_transform)
           ? r.value_transform : 'none') as ValueTransform,
         zero_unmatched_skip: !!r.zero_unmatched_skip,
@@ -578,8 +655,9 @@ export function serializeRules(rows: CompareRuleRow[]): string {
         if (r.comparator_params.trim()) rule.comparator_params = r.comparator_params.trim();
         return rule;
       }
-      if (r.tolerance_type !== 'null') {
-        rule.tolerance = { type: r.tolerance_type, value: Number(r.tolerance_value) || 0 };
+      // 容差只在「相等」语义下生效（lte/gte/string/custom 等后端不读取）；空值不写 0，避免静默关闭容差
+      if (r.compare_mode === 'equal' && r.tolerance_type !== 'null' && r.tolerance_value.trim() !== '') {
+        rule.tolerance = { type: r.tolerance_type, value: Number(r.tolerance_value) };
       }
       if (r.value_transform !== 'none') rule.value_transform = r.value_transform;
       if (r.zero_unmatched_skip) rule.zero_unmatched_skip = true;

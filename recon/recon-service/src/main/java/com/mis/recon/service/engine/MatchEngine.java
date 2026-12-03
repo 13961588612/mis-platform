@@ -41,6 +41,8 @@ public class MatchEngine {
         public Map<String, String> keyFields = new LinkedHashMap<>();   // {ds: 模板表达式}
         public List<TransformRule> transforms = new ArrayList<>();
         public Map<String, String> multiRow = new LinkedHashMap<>();    // {ds: aggregate/latest/reject}
+        /** 忽略单边差异的数据源：该侧配不上时不产 unmatched 差异（仍正常参与匹配与比较） */
+        public Set<String> ignoreUnmatchedDs = new HashSet<>();
         public Set<String> emptyKeySkipDs = new HashSet<>();   // 空匹配键直接丢弃（不产 anomaly）的数据集
     }
 

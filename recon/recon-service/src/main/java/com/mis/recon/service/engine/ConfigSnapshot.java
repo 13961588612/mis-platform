@@ -62,6 +62,8 @@ public class ConfigSnapshot {
         public String end;
         /** 数据源级行过滤：命中的行不进入对账数据集（来源 fetch_config_json.row_filter） */
         public List<RowFilter> rowFilter = new ArrayList<>();
+        /** 检查级行筛选（来源 consume_json.{alias}.filter）：命中即保留；未配置=全部保留 */
+        public List<RowFilter> checkFilter = new ArrayList<>();
     }
 
     private final ScenarioRepository scenarioRepo;
