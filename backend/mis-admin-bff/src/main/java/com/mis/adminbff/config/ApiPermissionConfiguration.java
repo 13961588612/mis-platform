@@ -48,7 +48,8 @@ public class ApiPermissionConfiguration {
                         .excludePathPatterns(
                                 "/api/v1/embed/identity/exchange",
                                 "/api/v1/embed/identity/ticket-exchange",
-                                "/api/v1/embed/identity/ticket-login");
+                                "/api/v1/embed/identity/ticket-login",
+                                "/api/v1/oa/pending/login");
             }
         };
     }

@@ -130,6 +130,12 @@ public class UserController {
         return Result.ok(userService.resolveEmployeeId(id));
     }
 
+    /** CIP 待办推送取处理人手机号（内部）。 */
+    @GetMapping("/{id}/phone")
+    public Result<String> phone(@PathVariable Long id) {
+        return Result.ok(userService.getPhone(id));
+    }
+
     @GetMapping("/{id}/data-scope")
     public Result<DataScopeVO> dataScope(@PathVariable Long id) {
         return Result.ok(userService.resolveDataScope(id));

@@ -197,6 +197,7 @@ mis:
       - /task
       - /embed
       - /sso
+      - /oa
     apps:
       system:
         intranet-only: true

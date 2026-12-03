@@ -578,6 +578,13 @@ public class UserService {
         return user.getEmployeeId();
     }
 
+    /** CIP noneBindingReceiver；无手机号返回 null。 */
+    @Transactional(readOnly = true)
+    public String getPhone(Long userId) {
+        SysUser user = requireUser(userId);
+        return user.getPhone() == null || user.getPhone().isBlank() ? null : user.getPhone().trim();
+    }
+
     private SysUser requireUser(Long id) {
         return userRepository.findById(id)
                 .orElseThrow(() -> new BusinessException(ResultCode.NOT_FOUND, "用户不存在"));

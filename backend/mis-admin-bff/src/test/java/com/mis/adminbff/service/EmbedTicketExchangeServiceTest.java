@@ -199,6 +199,33 @@ class EmbedTicketExchangeServiceTest {
     }
 
     @Test
+    @DisplayName("pending-login 走 ticket-hosts handshake")
+    void pendingLoginUsesTicketHosts() {
+        when(mapper.findHost(HOST)).thenReturn(Optional.of(host()));
+        Map<String, TicketHostConfig> map = new LinkedHashMap<>();
+        map.put(HOST, ticketConfig());
+        when(properties.getTicketHosts()).thenReturn(map);
+        when(seeyonTicketClient.resolve(eq(HOST), eq(TICKET), any()))
+                .thenReturn(new ExternalTicketIdentity("zhangsan", "zhangsan", "1", PHONE, "张三"));
+        when(mapper.findIdentityMapping(HOST, "zhangsan")).thenReturn(Optional.empty());
+        when(iamWebClient.findNormalUsersByPhone(1L, PHONE)).thenReturn(List.of(iamUser(42L)));
+        TicketLoginResponse login = new TicketLoginResponse(
+                "access-token",
+                1800,
+                new TicketLoginResponse.AppInfo("92010", "system", "系统管理"),
+                new TicketLoginResponse.UserInfo(
+                        "42", "1001", "oa-user", "OA 用户", null, null, null, List.of("user"), false));
+        when(authWebClient.issueSession(eq(42L), eq("system"), eq("致远 CIP 待办登录成功"), any()))
+                .thenReturn(new AuthWebClient.IssuedSession(login, "mis_refresh_system=abc; Path=/mis"));
+
+        EmbedIdentityService.PendingLoginResult result = service.loginByPendingTicket(
+                new EmbedTicketExchangeRequest(HOST, TICKET),
+                new TicketLoginCall("/mis", null, null));
+        assertEquals("access-token", result.session().login().accessToken());
+        assertEquals(1L, result.tenantId());
+    }
+
+    @Test
     @DisplayName("ticket-login 不读 ticket-hosts")
     void ticketLoginIgnoresTicketHosts() {
         when(mapper.findHost(HOST)).thenReturn(Optional.of(host()));

@@ -18,6 +18,8 @@ import com.mis.adminbff.controller.DeptController;
 import com.mis.adminbff.controller.DictController;
 import com.mis.adminbff.controller.EmployeeController;
 import com.mis.adminbff.controller.EmbedIdentityController;
+import com.mis.adminbff.controller.OaPendingController;
+import com.mis.adminbff.service.OaPendingService;
 import com.mis.adminbff.controller.InternalIdentityController;
 import com.mis.adminbff.controller.InternalPermissionController;
 import com.mis.adminbff.controller.KbController;
@@ -321,9 +323,10 @@ class BffApiRegistryDiffSurveyTest {
                         "POST /api/v1/agent-ops/sessions/{id}/transcript",
                         "POST /api/v1/embed/identity/exchange",
                         "POST /api/v1/embed/identity/ticket-exchange",
-                        "POST /api/v1/embed/identity/ticket-login"),
+                        "POST /api/v1/embed/identity/ticket-login",
+                        "POST /api/v1/oa/pending/login"),
                 nonKbUnregistered,
-                "非 KB 未登记应只剩 agent-ops 动作变量端点（拆行登记已覆盖）+ D12 exchange/ticket-exchange/ticket-login 豁免端点；"
+                "非 KB 未登记应只剩 agent-ops 动作变量端点（拆行登记已覆盖）+ D12 exchange/ticket-exchange/ticket-login + OA pending-login 豁免端点；"
                         + "modules 10 应已 V35 登记、roles/apps/employees 应已登记纠偏："
                         + nonKbUnregistered);
 
@@ -400,6 +403,8 @@ class BffApiRegistryDiffSurveyTest {
                 mock(McpPermissionService.class)));
         context.getBeanFactory().registerSingleton("embedIdentityController", new EmbedIdentityController(
                 mock(EmbedIdentityService.class)));
+        context.getBeanFactory().registerSingleton("oaPendingController", new OaPendingController(
+                mock(OaPendingService.class)));
     }
 
     /** 导出 (method, path) 归一化集合；同一 method+path 多条条件映射去重。 */
@@ -547,6 +552,8 @@ class BffApiRegistryDiffSurveyTest {
         DISPOSITIONS.put("embed", "豁免：/api/v1/embed/identity/exchange、/ticket-exchange、/ticket-login（无 MIS JWT），"
                 + "前者宿主自签 externalToken(HS256)，后两者 BFF 出站验票（login 另发 Refresh Cookie）；刻意不登记 sys_api——"
                 + "登记会因拦截器缺 LoginUser 直接 401，且已在 ApiPermissionConfiguration excludePathPatterns 豁免");
+        DISPOSITIONS.put("oa", "豁免：POST /api/v1/oa/pending/login（CIP v5ticket，无 MIS JWT），"
+                + "Gateway 白名单 + excludePathPatterns；不登记 sys_api");
         DISPOSITIONS.put("menus", "已登记（V2 seed authOnly）或待运营评估");
         DISPOSITIONS.put("oper-logs", "已登记（V2 seed）");
         DISPOSITIONS.put("login-logs", "已登记（V2 seed）");

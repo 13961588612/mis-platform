@@ -123,6 +123,12 @@ public class TaskController {
         return Result.ok(taskService.stats(tenantId, assigneeId));
     }
 
+    /** 单条待办（OA 落地页解析 instanceId）。 */
+    @GetMapping("/{id}")
+    public Result<TaskVO> get(@PathVariable Long id, @RequestParam Long tenantId) {
+        return Result.ok(taskService.get(tenantId, id));
+    }
+
     /** 处理代办（同意/驳回/完成）。 */
     @PostMapping("/{id}/handle")
     public Result<Void> handle(@PathVariable Long id,

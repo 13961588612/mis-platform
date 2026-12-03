@@ -2,9 +2,13 @@ import { useCallback, useEffect, useState } from 'react';
 import { PageHeader } from '@/components/common/page-header';
 import { Button } from '@/components/ui/button';
 import {
+  backfillCip,
+  fetchCipGaps,
   fetchExecTasks,
   forceArchiveExecTask,
+  retransmitCip,
   retryExecTask,
+  type CipGap,
   type ExecutionTask,
 } from '@/lib/api/exec-monitor';
 import { cn } from '@/lib/utils';
@@ -16,6 +20,10 @@ const STATUS_TABS = [
   { key: 'FAILED', label: '失败' },
   { key: 'MANUAL_FIX', label: '需人工' },
 ];
+
+function isCipAction(actionType: string | null | undefined) {
+  return actionType === 'CIP_PENDING_RECEIVE' || actionType === 'CIP_PENDING_UPDATE';
+}
 
 const STATUS_STYLE: Record<string, { text: string; cls: string }> = {
   WAITING: { text: '等待执行', cls: 'bg-info/10 text-info' },
@@ -40,21 +48,35 @@ export function ExecMonitorPage() {
   const [error, setError] = useState<string | null>(null);
   const [page, setPage] = useState(1);
   const [total, setTotal] = useState(0);
+  const [cipOnly, setCipOnly] = useState(false);
+  const [gaps, setGaps] = useState<CipGap[]>([]);
   const size = 20;
 
   const load = useCallback(async () => {
     setLoading(true);
     setError(null);
     try {
-      const result = await fetchExecTasks(tenantId, status || undefined, page, size);
+      const result = await fetchExecTasks(
+        tenantId,
+        status || undefined,
+        page,
+        size,
+        undefined,
+        cipOnly ? 'CIP' : undefined,
+      );
       setItems(result.list);
       setTotal(result.total);
+      if (cipOnly) {
+        setGaps(await fetchCipGaps(20));
+      } else {
+        setGaps([]);
+      }
     } catch (e) {
       setError(e instanceof Error ? e.message : '加载失败');
     } finally {
       setLoading(false);
     }
-  }, [tenantId, status, page]);
+  }, [tenantId, status, page, cipOnly]);
 
   useEffect(() => {
     void load();
@@ -84,11 +106,35 @@ export function ExecMonitorPage() {
     }
   }
 
+  async function onBackfill() {
+    setActing('backfill');
+    try {
+      await backfillCip();
+      await load();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : '补传失败');
+    } finally {
+      setActing(null);
+    }
+  }
+
+  async function onRetransmit(sysTaskId: string) {
+    setActing(sysTaskId);
+    try {
+      await retransmitCip(sysTaskId, tenantId);
+      await load();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : '重传失败');
+    } finally {
+      setActing(null);
+    }
+  }
+
   const totalPages = Math.max(1, Math.ceil(total / size));
 
   return (
     <div className="flex h-full flex-col gap-4">
-      <PageHeader title="执行监控" description="审批通过后执行业务的闭环状态与人工兜底" />
+      <PageHeader title="执行监控" description="审批通过后执行业务的闭环状态、CIP 待办同步与人工兜底" />
 
       <div className="flex flex-wrap items-center gap-2">
         {STATUS_TABS.map((tab) => (
@@ -109,7 +155,50 @@ export function ExecMonitorPage() {
             {tab.label}
           </button>
         ))}
+        <button
+          type="button"
+          onClick={() => {
+            setCipOnly((v) => !v);
+            setPage(1);
+          }}
+          className={cn(
+            'rounded-md px-3 py-1.5 text-sm transition',
+            cipOnly ? 'bg-primary font-medium text-primary-foreground' : 'bg-muted/40 text-muted-foreground hover:bg-muted',
+          )}
+        >
+          CIP 待办
+        </button>
+        {cipOnly ? (
+          <Button size="sm" variant="outline" disabled={acting === 'backfill'} onClick={() => void onBackfill()}>
+            补传缺口
+          </Button>
+        ) : null}
       </div>
+
+      {cipOnly && gaps.length > 0 ? (
+        <div className="rounded-md border bg-card px-4 py-3 text-sm">
+          <p className="mb-2 font-medium">对账缺口 {gaps.length} 条（应推未达 / 应办未回写 / 缺手机号）</p>
+          <ul className="space-y-1 text-[12px] text-muted-foreground">
+            {gaps.map((g) => (
+              <li key={`${g.kind}-${g.sysTaskId}`} className="flex items-center justify-between gap-2">
+                <span className="truncate">
+                  {g.kind} · {g.sysTaskId} · {g.bizTitle ?? '-'}
+                </span>
+                {g.kind !== 'NO_PHONE' ? (
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    disabled={acting === g.sysTaskId}
+                    onClick={() => void onRetransmit(g.sysTaskId)}
+                  >
+                    单边重传
+                  </Button>
+                ) : null}
+              </li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
 
       <div className="min-h-0 flex-1 overflow-auto rounded-md border bg-card">
         {loading ? (
@@ -150,8 +239,18 @@ export function ExecMonitorPage() {
                         手动重试
                       </Button>
                       <Button size="sm" disabled={acting === item.id} onClick={() => void onForceArchive(item)}>
-                        强制归档
+                        {isCipAction(item.actionType) ? '放弃推 OA' : '强制归档'}
                       </Button>
+                      {isCipAction(item.actionType) && item.bizRefId ? (
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          disabled={acting === item.bizRefId}
+                          onClick={() => void onRetransmit(item.bizRefId as string)}
+                        >
+                          单边重传
+                        </Button>
+                      ) : null}
                     </div>
                   ) : null}
                 </li>

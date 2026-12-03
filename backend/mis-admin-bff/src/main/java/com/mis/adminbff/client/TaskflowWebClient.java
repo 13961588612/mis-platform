@@ -60,6 +60,10 @@ public class TaskflowWebClient extends AbstractDownstreamClient {
             new ParameterizedTypeReference<>() {};
     private static final ParameterizedTypeReference<Result<PageResult<TaskVO>>> TASK_PAGE =
             new ParameterizedTypeReference<>() {};
+    private static final ParameterizedTypeReference<Result<TaskVO>> TASK_ONE =
+            new ParameterizedTypeReference<>() {};
+    private static final ParameterizedTypeReference<Result<java.util.List<com.mis.adminbff.client.model.CipGapVO>>> CIP_GAPS =
+            new ParameterizedTypeReference<>() {};
     private static final ParameterizedTypeReference<Result<PageResult<PortalMatterVO>>> MATTER_PAGE =
             new ParameterizedTypeReference<>() {};
     private static final ParameterizedTypeReference<Result<TaskStatsVO>> TASK_STATS =
@@ -430,6 +434,14 @@ public class TaskflowWebClient extends AbstractDownstreamClient {
         q.put("page", page);
         q.put("size", size);
         return block(client().get().uri(uriOf("/internal/v1/tasks/my", q)).retrieve().bodyToMono(TASK_PAGE));
+    }
+
+    public TaskVO getTask(Long id, Long tenantId) {
+        Map<String, Object> q = new LinkedHashMap<>();
+        q.put("tenantId", tenantId);
+        return block(client().get()
+                .uri(uriOf("/internal/v1/tasks/{id}", pathVars("id", id), q))
+                .retrieve().bodyToMono(TASK_ONE));
     }
 
     /** 抄送我的：透传 {@code GET /internal/v1/tasks/cc}。 */
@@ -964,14 +976,51 @@ public class TaskflowWebClient extends AbstractDownstreamClient {
     // ------------------------------------------------------------------
 
     public PageResult<ExecutionTaskVO> execMonitor(Long tenantId, String status, int page, int size) {
+        return execMonitor(tenantId, status, null, page, size);
+    }
+
+    public PageResult<ExecutionTaskVO> execMonitor(
+            Long tenantId, String status, String actionType, int page, int size) {
+        return execMonitor(tenantId, status, actionType, null, page, size);
+    }
+
+    public PageResult<ExecutionTaskVO> execMonitor(
+            Long tenantId, String status, String actionType, String bizType, int page, int size) {
         Map<String, Object> q = new LinkedHashMap<>();
         q.put("tenantId", tenantId);
         if (status != null) {
             q.put("status", status);
         }
+        if (actionType != null && !actionType.isBlank()) {
+            q.put("actionType", actionType);
+        }
+        if (bizType != null && !bizType.isBlank()) {
+            q.put("bizType", bizType);
+        }
         q.put("page", page);
         q.put("size", size);
         return block(client().get().uri(uriOf("/internal/v1/exec-monitor", q)).retrieve().bodyToMono(EXEC_PAGE));
+    }
+
+    public java.util.List<com.mis.adminbff.client.model.CipGapVO> cipGaps(int limit) {
+        Map<String, Object> q = new LinkedHashMap<>();
+        q.put("limit", limit);
+        return block(client().get().uri(uriOf("/internal/v1/exec-monitor/cip/gaps", q))
+                .retrieve().bodyToMono(CIP_GAPS));
+    }
+
+    public int cipBackfill() {
+        return block(client().post().uri("/internal/v1/exec-monitor/cip/backfill")
+                .retrieve().bodyToMono(INT_RESULT));
+    }
+
+    public void cipRetransmit(Long sysTaskId, Long tenantId) {
+        Map<String, Object> q = new LinkedHashMap<>();
+        q.put("tenantId", tenantId);
+        blockVoid(client().post()
+                .uri(uriOf("/internal/v1/exec-monitor/cip/retransmit/{sysTaskId}",
+                        pathVars("sysTaskId", sysTaskId), q))
+                .retrieve().bodyToMono(VOID));
     }
 
     public ExecutionTaskVO execTask(Long id, Long tenantId) {

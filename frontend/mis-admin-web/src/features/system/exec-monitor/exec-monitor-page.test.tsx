@@ -15,6 +15,9 @@ vi.mock('@/lib/api/exec-monitor', () => ({
   fetchExecTasks: vi.fn(),
   retryExecTask: vi.fn(),
   forceArchiveExecTask: vi.fn(),
+  fetchCipGaps: vi.fn(),
+  backfillCip: vi.fn(),
+  retransmitCip: vi.fn(),
 }));
 
 const failedTask = {
@@ -35,6 +38,9 @@ describe('ExecMonitorPage', () => {
   beforeEach(() => {
     vi.mocked(execApi.retryExecTask).mockResolvedValue(undefined);
     vi.mocked(execApi.forceArchiveExecTask).mockResolvedValue(undefined);
+    vi.mocked(execApi.fetchCipGaps).mockResolvedValue([]);
+    vi.mocked(execApi.backfillCip).mockResolvedValue(0);
+    vi.mocked(execApi.retransmitCip).mockResolvedValue(undefined);
   });
 
   afterEach(() => {

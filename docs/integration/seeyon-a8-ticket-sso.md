@@ -1,6 +1,9 @@
 # 致远 OA A8 → MIS Copilot（Ticket SSO）
 
-> 状态：🚧 开发中（BFF ticket-exchange / ticket-login + embed 与 `/sso` 已落地；待 OA 联调）  
+> **已废止作为 OA 对接方案。** 本期 P0 见 [`cip-pending-penetration.md`](cip-pending-penetration.md)（CIP 待办穿透：标准待办打开 MIS 审批页）。  
+> 下文仅保留 embed / 旧 `/sso` 实现说明，**不要再按本文配置致远待办。**
+
+> 原状态：🚧 开发中（BFF ticket-exchange / ticket-login + embed 与 `/sso` 已落地；待 OA 联调）  
 > 通用方案：[`embed-ticket-sso.md`](embed-ticket-sso.md)  
 > 标准 iframe 兑换：[`embed-copilot.md`](embed-copilot.md)  
 > 官方参考：  

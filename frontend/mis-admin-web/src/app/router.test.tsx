@@ -95,6 +95,18 @@ vi.mock('@/features/auth/sso-page', () => ({
   SsoPage: () => <div data-testid="sso-page" />,
 }));
 
+vi.mock('@/features/auth/oa-pending-page', () => ({
+  OaPendingPage: () => <div data-testid="oa-pending-page" />,
+}));
+
+vi.mock('@/features/taskflow/process-bare-page', () => ({
+  ProcessBarePage: () => <div data-testid="process-bare" />,
+}));
+
+vi.mock('@/lib/nav/destroy-remote-apps', () => ({
+  destroyRemoteMicroApps: vi.fn(),
+}));
+
 vi.mock('@/features/auth/change-password-page', () => ({
   ChangePasswordPage: () => <div data-testid="change-password-page" />,
 }));
@@ -204,6 +216,14 @@ describe('router 路由结构', () => {
     useAuthStore.setState({ accessToken: null, expiresAt: null, user: null, menus: [] });
     goto('/sso/seeyon-a8');
     expect(await screen.findByTestId('sso-page')).toBeTruthy();
+    expect(screen.queryByTestId('app-layout')).toBeNull();
+    expect(screen.queryByTestId('login-page')).toBeNull();
+  });
+
+  it('未登录访问 /oa/pending 渲染 OA 待办页且不进 AppLayout', async () => {
+    useAuthStore.setState({ accessToken: null, expiresAt: null, user: null, menus: [] });
+    goto('/oa/pending?taskId=1&v5ticket=x');
+    expect(await screen.findByTestId('oa-pending-page')).toBeTruthy();
     expect(screen.queryByTestId('app-layout')).toBeNull();
     expect(screen.queryByTestId('login-page')).toBeNull();
   });

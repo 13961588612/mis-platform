@@ -227,6 +227,37 @@ public class EmbedIdentityService {
     }
 
     /**
+     * CIP 待办穿透：验 {@code v5ticket}（ticket-hosts handshake，非 babaiban），拒绝影子账号。
+     */
+    public PendingLoginResult loginByPendingTicket(
+            EmbedTicketExchangeRequest request, TicketLoginCall call) {
+        String hostId = request.hostId() == null ? "" : request.hostId().trim();
+        String ticket = request.ticket() == null ? "" : request.ticket().trim();
+        String ticketFp = TicketFingerprint.of(ticket);
+        long t0 = System.currentTimeMillis();
+
+        log.info("oa pending-login start: hostId={}, ticketFp={}", hostId, ticketFp);
+        TicketMappedUser mapped = resolveTicketMappedUser(
+                request, properties.getTicketHosts(), false, "pending-login");
+        if ("shadow".equals(mapped.mappedBy())) {
+            auditTicket(hostId, ticketFp, mapped.externalUserId(), mapped.phoneHash(),
+                    "shadow_forbidden_for_pending", null);
+            throw rejectTicket(hostId, ticketFp, mapped.externalUserId(), "shadow_forbidden_for_console");
+        }
+
+        AuthWebClient.IssuedSession session = authWebClient.issueSession(
+                mapped.misUserId(), "system", "致远 CIP 待办登录成功", call);
+        Long tenantId = mapped.host().tenantId() == null ? 1L : mapped.host().tenantId();
+        log.info("oa pending-login done: hostId={}, ticketFp={}, mappedBy={}, mappedUserId={}, tenantId={}, elapsedMs={}",
+                hostId, ticketFp, mapped.mappedBy(), mapped.misUserId(),
+                tenantId, System.currentTimeMillis() - t0);
+        return new PendingLoginResult(session, tenantId);
+    }
+
+    public record PendingLoginResult(AuthWebClient.IssuedSession session, Long tenantId) {
+    }
+
+    /**
      * @param babaibanRequired {@code true} = /sso tokenId（sso-hosts）；{@code false} = embed CIP ticket（ticket-hosts）
      */
     private TicketMappedUser resolveTicketMappedUser(

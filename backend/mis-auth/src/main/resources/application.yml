@@ -60,7 +60,8 @@ mis:
     cookie:
       # 生产挂 /mis/ 时设 AUTH_COOKIE_PATH=/mis；外网边缘传 X-Forwarded-Prefix 可覆盖 Path；本地根路径保持 /
       path: ${AUTH_COOKIE_PATH:/}
-      same-site: Strict
+      # OA iframe 跨站时 Nacos 设 AUTH_COOKIE_SAMESITE=None 且 AUTH_COOKIE_SECURE=true；默认 Strict 同源即可
+      same-site: ${AUTH_COOKIE_SAMESITE:Strict}
       secure: ${AUTH_COOKIE_SECURE:false}
     audit-enabled: true
     audit-base-url: ${AUDIT_BASE_URL:http://localhost:8106}

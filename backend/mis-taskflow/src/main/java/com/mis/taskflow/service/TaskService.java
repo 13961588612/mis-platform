@@ -48,15 +48,18 @@ public class TaskService {
     private final WfTaskRepository wfTaskRepository;
     private final WfInstanceRepository instanceRepository;
     private final MessageService messageService;
+    private final CipPendingSyncService cipPendingSyncService;
 
     public TaskService(SysTaskRepository taskRepository,
                        WfTaskRepository wfTaskRepository,
                        WfInstanceRepository instanceRepository,
-                       MessageService messageService) {
+                       MessageService messageService,
+                       CipPendingSyncService cipPendingSyncService) {
         this.taskRepository = taskRepository;
         this.wfTaskRepository = wfTaskRepository;
         this.instanceRepository = instanceRepository;
         this.messageService = messageService;
+        this.cipPendingSyncService = cipPendingSyncService;
     }
 
     /**
@@ -210,6 +213,42 @@ public class TaskService {
         });
     }
 
+    /** 驳回时关闭同实例其余未办审批待办（非抄送）。 */
+    @Transactional
+    public void cancelOpenApprovalTask(Long tenantId, Long sysTaskId) {
+        if (sysTaskId == null) {
+            return;
+        }
+        taskRepository.findById(sysTaskId).ifPresent(t -> {
+            if (!tenantId.equals(t.getTenantId()) || SysTask.TYPE_CC.equals(t.getTaskType())) {
+                return;
+            }
+            if (!isOpen(t.getStatus())) {
+                return;
+            }
+            LocalDateTime now = LocalDateTime.now();
+            t.setStatus(TaskflowStatus.Task.CANCELLED);
+            t.setCompletedAt(now);
+            t.setUpdatedAt(now);
+            taskRepository.save(t);
+        });
+    }
+
+    @Transactional(readOnly = true)
+    public TaskVO get(Long tenantId, Long id) {
+        SysTask t = taskRepository.findById(id)
+                .orElseThrow(() -> new BusinessException(ResultCode.NOT_FOUND, "代办不存在"));
+        if (!tenantId.equals(t.getTenantId()) || (t.getDeleted() != null && t.getDeleted() != 0)) {
+            throw new BusinessException(ResultCode.NOT_FOUND, "代办不存在");
+        }
+        WfInstance wi = null;
+        Long instId = parseWfInstanceId(t.getMetadata());
+        if (instId != null) {
+            wi = instanceRepository.findById(instId).orElse(null);
+        }
+        return toVo(t, wi);
+    }
+
     /**
      * 我处理过的（已通过 / 已驳回），按完成时间倒序。
      */
@@ -346,6 +385,10 @@ public class TaskService {
                 req.comment(), null, null, operatorId, null, List.of(req.newAssigneeId()), taskId, null,
                 task.getAppCode(), trimToNull(task.getBizType()));
         messageService.publish(tenantId, msg);
+
+        Long instId = parseWfInstanceId(task.getMetadata());
+        WfInstance instance = instId == null ? null : instanceRepository.findById(instId).orElse(null);
+        cipPendingSyncService.enqueueReceive(tenantId, taskId, instance, true);
     }
 
     /**

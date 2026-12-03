@@ -86,6 +86,7 @@ public class ProcessService {
     private final TaskService taskService;
     private final MessageService messageService;
     private final ExecutionTaskService executionTaskService;
+    private final CipPendingSyncService cipPendingSyncService;
 
     public ProcessService(WfDefinitionRepository definitionRepository,
                           WfNodeRepository nodeRepository,
@@ -99,7 +100,8 @@ public class ProcessService {
                           AssignmentResolver assignmentResolver,
                           TaskService taskService,
                           MessageService messageService,
-                          ExecutionTaskService executionTaskService) {
+                          ExecutionTaskService executionTaskService,
+                          CipPendingSyncService cipPendingSyncService) {
         this.definitionRepository = definitionRepository;
         this.nodeRepository = nodeRepository;
         this.edgeRepository = edgeRepository;
@@ -113,6 +115,7 @@ public class ProcessService {
         this.taskService = taskService;
         this.messageService = messageService;
         this.executionTaskService = executionTaskService;
+        this.cipPendingSyncService = cipPendingSyncService;
     }
 
     /**
@@ -219,6 +222,8 @@ public class ProcessService {
             notify(instance, "REJECT", "申请被驳回", trimDefault(req.comment(), "您的申请已被驳回"));
 
             syncLinkedSysTask(tenantId, wfTask, action, req.comment(), operatorId);
+            cipPendingSyncService.enqueueUpdate(tenantId, wfTask.getSysTaskId(), instance, "1", "3");
+            closeRemainingApprovalTasks(tenantId, instance, wfTask, now);
             closeCcSysTasks(tenantId, instance.getId());
             syncFormRecordStatus(tenantId, instance, FormRecord.STATUS_SAVED);
             AuditContext.after(auditSnapshot(instance));
@@ -235,6 +240,7 @@ public class ProcessService {
 
         // 同步关闭关联的用户视角代办
         syncLinkedSysTask(tenantId, wfTask, action, req.comment(), operatorId);
+        cipPendingSyncService.enqueueUpdate(tenantId, wfTask.getSysTaskId(), instance, "1", "0");
 
         WfNode currentNode = nodeRepository.findByDefinitionIdOrderBySortOrderAsc(instance.getDefinitionId()).stream()
                 .filter(n -> n.getNodeCode().equals(wfTask.getNodeCode()))
@@ -481,6 +487,9 @@ public class ProcessService {
                         log.warn("撤回时关闭 sys_task 失败: sysTaskId={}, reason={}", t.getSysTaskId(), e.getMessage());
                         taskService.closeCcTask(tenantId, t.getSysTaskId());
                     }
+                    if (!WfTask.TYPE_CC.equals(t.getTaskType())) {
+                        cipPendingSyncService.enqueueUpdate(tenantId, t.getSysTaskId(), instance, "2", null);
+                    }
                 }
             }
         }
@@ -598,6 +607,27 @@ public class ProcessService {
             wfTask.setDueDate(due);
             wfTask.setCreatedAt(now);
             wfTaskRepository.save(wfTask);
+            cipPendingSyncService.enqueueReceive(instance.getTenantId(), sysTaskId, instance);
+        }
+    }
+
+    /** 驳回时关闭同实例其余未办审批待办，并推 CIP {@code state=2}。 */
+    private void closeRemainingApprovalTasks(
+            Long tenantId, WfInstance instance, WfTask current, LocalDateTime now) {
+        for (WfTask t : wfTaskRepository.findByInstanceIdOrderByCreatedAtAsc(instance.getId())) {
+            if (t.getId().equals(current.getId())) {
+                continue;
+            }
+            if (!WfTask.STATUS_PENDING.equals(t.getStatus()) || WfTask.TYPE_CC.equals(t.getTaskType())) {
+                continue;
+            }
+            t.setStatus("CANCELLED");
+            t.setCompletedAt(now);
+            wfTaskRepository.save(t);
+            if (t.getSysTaskId() != null) {
+                taskService.cancelOpenApprovalTask(tenantId, t.getSysTaskId());
+                cipPendingSyncService.enqueueUpdate(tenantId, t.getSysTaskId(), instance, "2", null);
+            }
         }
     }
 

@@ -421,4 +421,11 @@ public interface SysTaskRepository extends JpaRepository<SysTask, Long> {
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select t from SysTask t where t.id = :id")
     Optional<SysTask> findByIdForUpdate(@Param("id") Long id);
+
+    java.util.List<SysTask> findByDeletedAndTaskTypeNotAndStatusInAndCreatedAtLessThanEqualOrderByCreatedAtAsc(
+            Integer deleted,
+            String taskType,
+            java.util.Collection<String> status,
+            LocalDateTime createdAt,
+            Pageable pageable);
 }

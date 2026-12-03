@@ -42,6 +42,23 @@ class JwtAuthenticationGlobalFilterTest {
     }
 
     @Test
+    void oaPendingLoginIsWhitelisted() {
+        MockServerHttpRequest request = MockServerHttpRequest.post("/api/v1/oa/pending/login")
+                .build();
+        MockServerWebExchange exchange = MockServerWebExchange.from(request);
+        AtomicReference<ServerWebExchange> forwarded = new AtomicReference<>();
+
+        StepVerifier.create(filter.filter(exchange, ex -> {
+                    forwarded.set(ex);
+                    return Mono.empty();
+                }))
+                .verifyComplete();
+
+        assertThat(forwarded.get()).isNotNull();
+        assertThat(exchange.getResponse().getStatusCode()).isNull();
+    }
+
+    @Test
     void ticketLoginIsWhitelisted() {
         MockServerHttpRequest request = MockServerHttpRequest.post("/api/v1/embed/identity/ticket-login")
                 .build();

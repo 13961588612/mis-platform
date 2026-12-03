@@ -29,9 +29,18 @@ public interface BizExecutionTaskRepository extends JpaRepository<BizExecutionTa
     @Query("""
             select t from BizExecutionTask t
             where (:status is null or t.txStatus = :status)
+              and (:actionType is null or t.actionType = :actionType)
+              and (:bizType is null or t.bizType = :bizType)
             order by t.createdAt desc
             """)
-    Page<BizExecutionTask> findForMonitor(@Param("status") String status, Pageable pageable);
+    Page<BizExecutionTask> findForMonitor(
+            @Param("status") String status,
+            @Param("actionType") String actionType,
+            @Param("bizType") String bizType,
+            Pageable pageable);
 
     List<BizExecutionTask> findBySourceInstanceId(Long sourceInstanceId);
+
+    boolean existsByBizTypeAndActionTypeAndBizRefIdAndTxStatusIn(
+            String bizType, String actionType, String bizRefId, java.util.Collection<String> txStatus);
 }

@@ -20,7 +20,7 @@ public class AccessProperties {
             "10.254.26.34", "localhost", "127.0.0.1", "::1"));
 
     /** 全局前端路由放行（不属于任何仅内网 APP）。 */
-    private List<String> routeAllow = new ArrayList<>(List.of("/login", "/portal", "/task", "/embed", "/sso"));
+    private List<String> routeAllow = new ArrayList<>(List.of("/login", "/portal", "/task", "/embed", "/sso", "/oa"));
 
     private Map<String, AppAccess> apps = new LinkedHashMap<>();
 

@@ -143,7 +143,8 @@ public class ExecutionTaskService {
         task.setUpdatedAt(LocalDateTime.now());
         taskRepository.save(task);
 
-        if (task.getSourceInstanceId() != null) {
+        if (task.getSourceInstanceId() != null
+                && !com.mis.taskflow.support.CipActionTypes.isCip(task.getActionType())) {
             instanceRepository.findById(task.getSourceInstanceId()).ifPresent(inst -> {
                 inst.setPostProcessStatus(TaskflowStatus.PostProcess.SUCCESS);
                 inst.setPostProcessTime(LocalDateTime.now());
@@ -156,11 +157,21 @@ public class ExecutionTaskService {
 
     /** 执行监控列表。 */
     @Transactional(readOnly = true)
-    public PageResult<ExecutionTaskVO> monitor(Long tenantId, String status, int page, int size) {
+    public PageResult<ExecutionTaskVO> monitor(
+            Long tenantId, String status, String actionType, String bizType, int page, int size) {
         var pageable = PageRequest.of(Math.max(page - 1, 0), Math.min(Math.max(size, 1), 200));
-        Page<BizExecutionTask> p = taskRepository.findForMonitor(blankToNull(status), pageable);
+        Page<BizExecutionTask> p = taskRepository.findForMonitor(
+                blankToNull(status), blankToNull(actionType), blankToNull(bizType), pageable);
         return PageResult.of(page, pageable.getPageSize(), p.getTotalElements(),
                 p.getContent().stream().map(this::toVo).toList());
+    }
+
+    public PageResult<ExecutionTaskVO> monitor(Long tenantId, String status, String actionType, int page, int size) {
+        return monitor(tenantId, status, actionType, null, page, size);
+    }
+
+    public PageResult<ExecutionTaskVO> monitor(Long tenantId, String status, int page, int size) {
+        return monitor(tenantId, status, null, null, page, size);
     }
 
     @Transactional(readOnly = true)

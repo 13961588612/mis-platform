@@ -97,20 +97,22 @@
 **全文纪要**：[decisions-form-workflow.md](decisions-form-workflow.md)  
 **权威上游**：`docs/architecture/msg-log-workflow/12-complete-design.md`、`docs/design/form-category-split-design.md`
 
-## 5.4 表单外部工作流（2026-10-16）
+## 5.4 致远 OA 对接（2026-12-03 修订）
+
+| 项 | 决策 |
+|----|------|
+| **P0 OA** | **CIP 待办穿透**：MIS LOCAL 审批为真相源；待办推到致远标准待办；点击 V5auth 打开 MIS 页；按钮调 MIS；办结 `updatePendingState` |
+| 人员 | 免绑定 + **手机号匹配**；禁止影子账号；禁止 MemberId |
+| 作业 | 监控 + 定时补传 + 单边重传（只 MIS→OA） |
+| 文档 | [`docs/integration/cip-pending-penetration.md`](../integration/cip-pending-penetration.md) |
+| 废止为 OA P0 | babaiban `/sso` 最大化 Copilot；embed CIP ticket 当 OA 入口；EXTERNAL 在致远引擎内审批 |
+
+### 5.4.1 表单 EXTERNAL 工作流（原 2026-10-16，本期不作 OA P0）
 
 | 项 | 决策 |
 |----|------|
 | 绑定模型 | `workflow_runtime` = NONE / LOCAL / EXTERNAL；EXTERNAL 时本地流程定义仅作**节点蓝图**，审批在外部跑（ADR-022，提议中） |
-| P0 外部系统 | 致远 Seeyon A8+ 集团版 V9 |
-| 注入形态 | FORM_JSON / RICH_HTML / EMBED_URL（表单级三选一）；P0 无附件 |
-| 发起人 | 预解析为外部账号并作为外部流程发起人写入，使其在外部「已发」中可直接打开；解析失败禁止提交 |
-| 双待办 | **已定**：EXTERNAL **完全取消**本地待办，不写 `sys_task`，不进本地收件箱待办 |
-| 外部驳回 | **已定**：`form_record=REJECTED` 终态，不回 `SAVED`，本单不可再提；终止/撤销不记成驳回 |
-| 发起时机 | **已定**：保存只落本地；发起人点「提交」才走外部发起序列（预解析→start→拼节点→activate） |
-| 抄送缺人 | **已定**：警告可提交；审批缺人 / 发起人缺号禁止 |
 | 规划全文 | [`docs/architecture/msg-log-workflow/19-external-workflow-integration-plan.md`](../architecture/msg-log-workflow/19-external-workflow-integration-plan.md) |
-| 相对 V149 | 演进互斥 CHECK：EXTERNAL 可同时持有蓝图 `workflow_definition_id` 与外部模板字段（追加迁移，不改已发布脚本） |
 
 
 ## 5.5 仅内网 APP（2026-12-01，待实现）
@@ -118,7 +120,7 @@
 | 项 | 决策 |
 |----|------|
 | 仅内网 | `system` / `kb` / `agent` / `iqd` + 既有 `spm` / `imap` |
-| 不限制 | Copilot、embed、门户 `/portal`、工作台 `/task`、登录、OA `/sso`；财务 `finance` 本次不动 |
+| 不限制 | Copilot、embed、门户 `/portal`、工作台 `/task`、登录、OA `/sso`、OA `/oa`；财务 `finance` 本次不动 |
 | 区判定 | **Host 白名单**（`10.254.26.34`、`localhost`、`127.0.0.1`）；废弃 XFF 最左（可伪造） |
 | 政策源 | 仅 BFF `mis.access`：每 APP `route-prefixes` + `api-prefixes`；全局 `route-allow` |
 | 下发 | `GET /apps` 带 `routePrefixes`；`GET /api/v1/access` 带 `intranet` + `routeAllow` |

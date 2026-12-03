@@ -5,6 +5,7 @@ import { AppLayout } from '@/components/layout/app-layout';
 import { LoginPage } from '@/features/auth/login-page';
 import { ChangePasswordPage } from '@/features/auth/change-password-page';
 import { SsoPage } from '@/features/auth/sso-page';
+import { OaPendingPage } from '@/features/auth/oa-pending-page';
 import { ProcessBarePage } from '@/features/taskflow/process-bare-page';
 import { getAppBase } from '@/lib/app-base';
 import { bootstrapSession } from '@/lib/auth/bootstrap';
@@ -71,6 +72,7 @@ export function AppRouter() {
           {/* OA ticket 整页跳转：须在 Guest/Protected 外，已登录也可再验票切用户 */}
           <Route path="/sso/:hostId" element={<SsoPage />} />
           <Route path="/sso" element={<SsoPage />} />
+          <Route path="/oa/pending" element={<OaPendingPage />} />
           <Route element={<ProtectedRoute />}>
             <Route path="/change-password" element={<ChangePasswordPage />} />
             {/* 流程裸页：抽屉「在完整页打开」新标签用，无 AppLayout 壳（顶栏/侧栏/Tab） */}

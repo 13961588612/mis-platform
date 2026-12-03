@@ -2,9 +2,12 @@ package com.mis.adminbff.controller;
 
 import com.mis.adminbff.client.TaskflowWebClient;
 import com.mis.adminbff.support.TaskflowIdentity;
+import com.mis.adminbff.client.model.CipGapVO;
 import com.mis.adminbff.client.model.ExecutionTaskVO;
 import com.mis.common.core.result.PageResult;
 import com.mis.common.core.result.Result;
+
+import java.util.List;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -28,9 +31,12 @@ public class ExecutionMonitorController {
     @GetMapping
     public Result<PageResult<ExecutionTaskVO>> list(@RequestParam(required = false) Long tenantId,
                                                     @RequestParam(required = false) String status,
+                                                    @RequestParam(required = false) String actionType,
+                                                    @RequestParam(required = false) String bizType,
                                                     @RequestParam(defaultValue = "1") int page,
                                                     @RequestParam(defaultValue = "20") int size) {
-        return Result.ok(taskflowWebClient.execMonitor(TaskflowIdentity.tenantId(tenantId), status, page, size));
+        return Result.ok(taskflowWebClient.execMonitor(
+                TaskflowIdentity.tenantId(tenantId), status, actionType, bizType, page, size));
     }
 
     @GetMapping("/{id}")
@@ -53,5 +59,22 @@ public class ExecutionMonitorController {
     @PostMapping("/scan")
     public Result<Integer> scan() {
         return Result.ok(taskflowWebClient.execScan());
+    }
+
+    @GetMapping("/cip/gaps")
+    public Result<List<CipGapVO>> cipGaps(@RequestParam(defaultValue = "50") int limit) {
+        return Result.ok(taskflowWebClient.cipGaps(limit));
+    }
+
+    @PostMapping("/cip/backfill")
+    public Result<Integer> cipBackfill() {
+        return Result.ok(taskflowWebClient.cipBackfill());
+    }
+
+    @PostMapping("/cip/retransmit/{sysTaskId}")
+    public Result<Void> cipRetransmit(
+            @PathVariable Long sysTaskId, @RequestParam(required = false) Long tenantId) {
+        taskflowWebClient.cipRetransmit(sysTaskId, TaskflowIdentity.tenantId(tenantId));
+        return Result.ok();
     }
 }

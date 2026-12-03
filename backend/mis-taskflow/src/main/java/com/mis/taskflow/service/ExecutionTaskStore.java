@@ -1,15 +1,20 @@
 package com.mis.taskflow.service;
 
+import com.fasterxml.jackson.core.type.TypeReference;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.mis.taskflow.client.CipPendingClient;
 import com.mis.taskflow.domain.entity.BizExecutionTask;
 import com.mis.taskflow.domain.entity.WfInstance;
 import com.mis.taskflow.domain.repository.BizExecutionTaskRepository;
 import com.mis.taskflow.domain.repository.WfInstanceRepository;
+import com.mis.taskflow.support.CipActionTypes;
 import com.mis.taskflow.support.TaskflowStatus;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
+import java.util.Map;
 import java.util.Optional;
 
 /**
@@ -26,16 +31,26 @@ public class ExecutionTaskStore {
 
     private final BizExecutionTaskRepository taskRepository;
     private final WfInstanceRepository instanceRepository;
+    private final CipPendingClient cipPendingClient;
+    private final ObjectMapper objectMapper;
 
-    public ExecutionTaskStore(BizExecutionTaskRepository taskRepository, WfInstanceRepository instanceRepository) {
+    public ExecutionTaskStore(
+            BizExecutionTaskRepository taskRepository,
+            WfInstanceRepository instanceRepository,
+            CipPendingClient cipPendingClient,
+            ObjectMapper objectMapper) {
         this.taskRepository = taskRepository;
         this.instanceRepository = instanceRepository;
+        this.cipPendingClient = cipPendingClient;
+        this.objectMapper = objectMapper;
     }
 
     /** 真正的业务动作：当前为流程后处理示例（回写实例后处理状态）。 */
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public void perform(BizExecutionTask task) {
-        if ("FINALIZE_BIZ".equals(task.getActionType()) && task.getSourceInstanceId() != null) {
+        if (CipActionTypes.isCip(task.getActionType())) {
+            dispatchCip(task);
+        } else if ("FINALIZE_BIZ".equals(task.getActionType()) && task.getSourceInstanceId() != null) {
             Optional<WfInstance> opt = instanceRepository.findById(task.getSourceInstanceId());
             if (opt.isPresent()) {
                 WfInstance instance = opt.get();
@@ -55,6 +70,22 @@ public class ExecutionTaskStore {
         taskRepository.save(task);
     }
 
+    private void dispatchCip(BizExecutionTask task) {
+        Map<String, Object> payload;
+        try {
+            payload = objectMapper.readValue(
+                    task.getPayload() == null || task.getPayload().isBlank() ? "{}" : task.getPayload(),
+                    new TypeReference<>() {});
+        } catch (Exception ex) {
+            throw new IllegalStateException("CIP payload 无法解析");
+        }
+        if (CipActionTypes.RECEIVE.equals(task.getActionType())) {
+            cipPendingClient.receive(payload);
+        } else {
+            cipPendingClient.updateState(payload);
+        }
+    }
+
     /** 记录失败并设置指数退避；超过上限升级人工。 */
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public void markFailure(BizExecutionTask task, Exception e) {
@@ -67,7 +98,7 @@ public class ExecutionTaskStore {
             task.setTxStatus(TaskflowStatus.PostProcess.MANUAL_FIX);
             task.setNextRetryAt(null);
             Long srcInstanceId = task.getSourceInstanceId();
-            if (srcInstanceId != null) {
+            if (srcInstanceId != null && !CipActionTypes.isCip(task.getActionType())) {
                 Optional<WfInstance> opt = instanceRepository.findById(srcInstanceId);
                 if (opt.isPresent()) {
                     WfInstance inst = opt.get();

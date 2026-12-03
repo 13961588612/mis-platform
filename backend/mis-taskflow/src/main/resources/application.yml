@@ -56,6 +56,21 @@ logging:
 
 # 消息附件与正文图片。本地 MinIO 默认与 deploy/docker-compose.dev.yml 一致。
 mis:
+  cip:
+    enabled: ${MIS_CIP_ENABLED:false}
+    register-code: ${MIS_CIP_REGISTER_CODE:}
+    oa-base-url: ${MIS_CIP_OA_BASE_URL:}
+    mis-web: ${MIS_CIP_MIS_WEB:}
+    rest-username: ${MIS_CIP_REST_USER:}
+    rest-password: ${MIS_CIP_REST_PASSWORD:}
+    connect-timeout-ms: ${MIS_CIP_CONNECT_TIMEOUT_MS:5000}
+    read-timeout-ms: ${MIS_CIP_READ_TIMEOUT_MS:15000}
+    backfill-grace-seconds: ${MIS_CIP_BACKFILL_GRACE_SECONDS:60}
+    backfill-batch-size: ${MIS_CIP_BACKFILL_BATCH_SIZE:50}
+    backfill-fixed-delay-ms: ${MIS_CIP_BACKFILL_DELAY_MS:300000}
+  taskflow:
+    iam:
+      base-url: ${IAM_BASE_URL:http://localhost:8102}
   message:
     storage:
       endpoint: ${MINIO_ENDPOINT:http://127.0.0.1:9000}
