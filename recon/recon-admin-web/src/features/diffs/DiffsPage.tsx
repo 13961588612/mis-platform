@@ -101,10 +101,16 @@ export function DiffsPage() {
     enabled: !!filters.scenarioCode,
   });
 
-  const { data: stats } = useQuery({
+  const { data: stats, refetch: refetchStats } = useQuery({
     queryKey: ['diff-stats', params.scenarioCode],
     queryFn: () => diffsApi.stats(params.scenarioCode),
   });
+
+  /** 刷新 / 查询都同步更新顶部统计卡（统计卡只按场景统计，不随其它筛选项变化） */
+  function refreshAll() {
+    refetch();
+    refetchStats();
+  }
 
   function applyFilter() {
     const next = buildParams(filters);
@@ -115,6 +121,7 @@ export function DiffsPage() {
     if (unchanged) {
       refetch();
     }
+    refetchStats();
   }
 
   function resetFilter() {
@@ -183,7 +190,7 @@ export function DiffsPage() {
             </CardTitle>
             <CardDescription>只读查询（点行进入差异详情处理）；匹配键支持模糊搜索</CardDescription>
           </div>
-          <Button variant="outline" size="sm" onClick={() => refetch()}>
+          <Button variant="outline" size="sm" onClick={refreshAll}>
             <RefreshCw className="mr-1 h-3.5 w-3.5" /> 刷新
           </Button>
         </CardHeader>
