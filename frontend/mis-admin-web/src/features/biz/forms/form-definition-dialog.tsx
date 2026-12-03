@@ -19,12 +19,19 @@ import {
   updateFormDefinition,
   FORM_STATUS_ENABLED,
   FORM_STATUS_DISABLED,
+  isValidFormCode,
   type FormDefinitionItem,
   type UpsertFormDefinitionRequest,
   type WorkflowBindingType,
 } from '@/lib/api/form-definition';
 import type { WfDefinition } from '@/lib/api/workflow';
-import { hasFormLoader, listFormLoaderCodes, loadFormEntry } from './forms/form-loaders';
+import {
+  hasFormLoader,
+  isRemoteFormCode,
+  listFormLoaderCodes,
+  loadFormEntry,
+  REMOTE_FORM_CODES,
+} from './forms/form-loaders';
 import { resolveForm } from './registry';
 import type { FormFieldSchema } from './types';
 import { CategorySingleTreeSelect } from '@/components/common/category-single-tree-select';
@@ -49,6 +56,9 @@ export interface FormDefinitionDialogProps {
 }
 
 const CODE_ERROR = '请选择已注册的表单组件';
+const CODE_PATTERN_ERROR = '请填写合法表单编码（大写字母开头，仅字母数字下划线）';
+const CODE_LOCAL_ERROR = '关联本地流程须选择已实现的前端组件';
+const CUSTOM_CODE_VALUE = '__CUSTOM__';
 const NAME_ERROR = '请填写名称';
 
 /** 在分类树中查找某 id 是否存在（编辑时判断当前分类是否仍在候选树里）。 */
@@ -96,6 +106,7 @@ export function FormDefinitionDialog({
   const [codeError, setCodeError] = useState<string | null>(null);
   const [nameError, setNameError] = useState<string | null>(null);
   const [workflowError, setWorkflowError] = useState<string | null>(null);
+  const [customCodeMode, setCustomCodeMode] = useState(false);
   const [aiAgentId, setAiAgentId] = useState('');
   const [aiSkillId, setAiSkillId] = useState('');
   const [aiError, setAiError] = useState<string | null>(null);
@@ -122,7 +133,11 @@ export function FormDefinitionDialog({
       setExternalRef(initial.externalWorkflowRef ?? '');
       setAiAgentId(initial.aiAgentId ?? '');
       setAiSkillId(initial.aiSkillId ?? '');
+      setCustomCodeMode(
+        !hasFormLoader(initial.code) && !isRemoteFormCode(initial.code),
+      );
     } else {
+      setCustomCodeMode(false);
       setCode('');
       setName('');
       setDescription('');
@@ -216,10 +231,18 @@ export function FormDefinitionDialog({
 
   // 已注册组件编码清单；以及「initial.code 不在清单里」时的游离选项。
   const loaderCodes = useMemo(() => listFormLoaderCodes(), []);
+  const remoteCodes = useMemo(
+    () => REMOTE_FORM_CODES.filter((c) => !loaderCodes.includes(c)),
+    [loaderCodes],
+  );
   const strayCode = useMemo(
-    () => (initial?.code && !loaderCodes.includes(initial.code) ? initial.code : null),
+    () =>
+      initial?.code && !loaderCodes.includes(initial.code) && !isRemoteFormCode(initial.code)
+        ? initial.code
+        : null,
     [initial, loaderCodes],
   );
+  const selectCodeValue = customCodeMode ? CUSTOM_CODE_VALUE : code;
 
   // 编辑时若当前分类不在候选项里（分类被删/跨租户），补一条兜底提示，避免下拉显示空白。
   const categoryMissing = useMemo(() => {
@@ -230,7 +253,19 @@ export function FormDefinitionDialog({
 
   async function handleSubmit() {
     const trimmedName = name.trim();
-    const cErr = !code || !hasFormLoader(code) ? CODE_ERROR : null;
+    const trimmedCode = code.trim();
+    let cErr: string | null = null;
+    if (!trimmedCode) {
+      cErr = CODE_ERROR;
+    } else if (hasFormLoader(trimmedCode) || isRemoteFormCode(trimmedCode)) {
+      cErr = null;
+    } else if (bindingType === 'NONE' && isValidFormCode(trimmedCode)) {
+      cErr = null;
+    } else if (bindingType !== 'NONE') {
+      cErr = CODE_LOCAL_ERROR;
+    } else {
+      cErr = CODE_PATTERN_ERROR;
+    }
     const nErr = trimmedName.length === 0 ? NAME_ERROR : null;
     const enabled = status !== FORM_STATUS_DISABLED;
     let wErr: string | null = null;
@@ -257,7 +292,7 @@ export function FormDefinitionDialog({
     const baseConfig = isEdit && initial ? initial.config : '{}';
     const body: UpsertFormDefinitionRequest = {
       categoryId: categoryId === '' ? null : Number(categoryId),
-      code: code.trim(),
+      code: trimmedCode,
       name: trimmedName,
       description: description.trim().length === 0 ? null : description.trim(),
       status: status === FORM_STATUS_DISABLED ? FORM_STATUS_DISABLED : FORM_STATUS_ENABLED,
@@ -319,9 +354,16 @@ export function FormDefinitionDialog({
                   <select
                     id="fd-code"
                     aria-label="表单组件"
-                    value={code}
+                    value={selectCodeValue}
                     onChange={(e) => {
-                      setCode(e.target.value);
+                      const next = e.target.value;
+                      if (next === CUSTOM_CODE_VALUE) {
+                        setCustomCodeMode(true);
+                        setCode('');
+                      } else {
+                        setCustomCodeMode(false);
+                        setCode(next);
+                      }
                       if (codeError) setCodeError(null);
                     }}
                     className={cn(selectClass, codeError && 'border-destructive focus-visible:ring-destructive')}
@@ -332,21 +374,40 @@ export function FormDefinitionDialog({
                         {c}
                       </option>
                     ))}
+                    {remoteCodes.map((c) => (
+                      <option key={c} value={c}>
+                        {`${c}（远程子应用）`}
+                      </option>
+                    ))}
+                    <option value={CUSTOM_CODE_VALUE}>手填远程编码…</option>
                     {strayCode ? (
                       <option value={strayCode} className="text-destructive">
                         {`未关联组件：${strayCode}`}
                       </option>
                     ) : null}
                   </select>
+                  {customCodeMode ? (
+                    <Input
+                      id="fd-code-custom"
+                      aria-label="远程表单编码"
+                      className="mt-1.5"
+                      value={code}
+                      onChange={(e) => {
+                        setCode(e.target.value.toUpperCase());
+                        if (codeError) setCodeError(null);
+                      }}
+                      placeholder="如 SPM_COUPON_CLOSE_CLEANUP"
+                    />
+                  ) : null}
                   {codeError ? (
                     <p className="text-xs text-destructive">{codeError}</p>
-                  ) : strayCode ? (
+                  ) : strayCode && !customCodeMode ? (
                     <p className="text-xs text-destructive">
                       当前编码「{strayCode}」未关联到任何前端组件，保存后审批页将走「未注册」兜底。
                     </p>
                   ) : (
                     <p className="text-xs text-muted-foreground">
-                      下拉选择后端已启用且前端已实现的表单组件。
+                      壳内组件从下拉选择；闭店退券等子应用选「远程子应用」或手填 formCode。纯表单才允许远程编码。
                     </p>
                   )}
                 </div>

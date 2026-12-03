@@ -241,9 +241,10 @@ def _attachments_from_meta(metadata: Any) -> list[dict[str, Any]]:
 
 
 def _user_message_with_attachments(content: str, metadata: Any) -> Any:
-    """用户消息：图片附件以 ImageBlock(base64) 注入；其它附件以文本说明。"""
+    """用户消息：图片以 ImageBlock 识图；文档转 Markdown 后作为正文。"""
     import base64
 
+    from src.storage.attachment_markdown import attachment_markdown_block
     from src.storage.local_files import is_image_mime, read_file_bytes
 
     text = str(content or "").strip()
@@ -279,13 +280,15 @@ def _user_message_with_attachments(content: str, metadata: Any) -> Any:
                 )
             )
         else:
-            file_notes.append(f"- {name} ({mime or 'file'}, {meta.size} bytes)")
+            file_notes.append(
+                attachment_markdown_block(name=name, data=data, mime_type=mime)
+            )
 
     note_parts: list[str] = []
     if text:
         note_parts.append(text)
     if file_notes:
-        note_parts.append("用户上传的附件：\n" + "\n".join(file_notes))
+        note_parts.append("用户上传的附件（文档已转为 Markdown）：\n" + "\n\n".join(file_notes))
     if not note_parts and blocks:
         note_parts.append("请结合用户上传的图片回答。")
     if note_parts:

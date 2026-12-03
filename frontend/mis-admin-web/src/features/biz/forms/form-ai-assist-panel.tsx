@@ -7,7 +7,12 @@ import { createChatSession, sendChatMessage } from '@/features/agent/api/agent-c
 import { agentErrorMessage } from '@/features/agent/types';
 import { useAttachmentComposer } from '@/lib/chat/useAttachmentComposer';
 import type { FormData, FormFieldSchema } from './types';
-import { buildFormAssistPrompt, parseFormAssistFields, pickAssistFields } from './lib/form-ai-assist';
+import {
+  buildFormAssistPrompt,
+  formatAssistReply,
+  parseFormAssistFields,
+  pickAssistFields,
+} from './lib/form-ai-assist';
 
 export function FormAiAssistPanel({
   formCode,
@@ -77,6 +82,7 @@ export function FormAiAssistPanel({
           : undefined;
       const msg = await sendChatMessage(sid, content, metadata);
       setReply(msg.content);
+      composer.clear();
       const picked = pickAssistFields(fields, parseFormAssistFields(msg.content));
       const keys = Object.keys(picked);
       if (keys.length === 0) {
@@ -159,6 +165,14 @@ export function FormAiAssistPanel({
         {running ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}
         {running ? '解析中…' : '解析并预览'}
       </Button>
+      {reply ? (
+        <div className="space-y-1">
+          <div className="text-xs font-medium text-muted-foreground">返回 JSON</div>
+          <pre className="max-h-48 overflow-auto whitespace-pre-wrap rounded-md bg-muted p-2 text-[11px]">
+            {formatAssistReply(reply)}
+          </pre>
+        </div>
+      ) : null}
       {previewKeys.length > 0 ? (
         <div className="min-h-0 flex-1 space-y-2 overflow-auto rounded-md border p-2">
           {previewKeys.map((k) => {
@@ -184,10 +198,6 @@ export function FormAiAssistPanel({
             填入表单
           </Button>
         </div>
-      ) : reply ? (
-        <pre className="max-h-40 overflow-auto whitespace-pre-wrap rounded-md bg-muted p-2 text-[11px]">
-          {reply}
-        </pre>
       ) : null}
     </div>
   );

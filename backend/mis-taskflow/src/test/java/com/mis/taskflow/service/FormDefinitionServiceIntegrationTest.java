@@ -446,4 +446,23 @@ class FormDefinitionServiceIntegrationTest {
         assertNull(formService.get(id, TENANT).aiAgentId());
         assertNull(formService.get(id, TENANT).aiSkillId());
     }
+
+    @Test
+    @DisplayName("按 code 读取启用表单；停用不存在")
+    void getByCodeReturnsEnabledOnly() {
+        String code = uniqCode("FORM");
+        formService.create(TENANT, 1L, new UpsertFormDefinitionRequest(
+                null, code, "按编码读", null, FormDefinition.STATUS_ENABLED, 0, "{}",
+                "NONE", null, null, null, "mis-extract", "spm-coupon-close-assist"));
+        var vo = formService.getByCode(TENANT, code);
+        assertEquals("mis-extract", vo.aiAgentId());
+        assertEquals("spm-coupon-close-assist", vo.aiSkillId());
+
+        formService.update(formRepository.findByTenantIdAndCode(TENANT, code).orElseThrow().getId(), TENANT,
+                new UpsertFormDefinitionRequest(
+                        null, code, "按编码读", null, FormDefinition.STATUS_DISABLED, 0, "{}",
+                        "NONE", null, null, null, "mis-extract", "spm-coupon-close-assist"));
+        BusinessException missing = assertThrows(BusinessException.class, () -> formService.getByCode(TENANT, code));
+        assertEquals(ResultCode.NOT_FOUND.getCode(), missing.getCode());
+    }
 }

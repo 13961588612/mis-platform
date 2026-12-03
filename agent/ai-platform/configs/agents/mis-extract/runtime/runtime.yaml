@@ -3,10 +3,13 @@ runtime:
   version: "1.0.0"
   allowed_tools:
     - skill
+    - mcp__mcp-extract__*
   params:
-    maxSteps: 12
+    maxSteps: 20
     temperature: 0.1
     maxTokens: 4096
   prompts:
     system: runtime/prompts/system.md
+    turn_reminder: |
+      【强制】闭店退券：先 skill 加载点名技能。listShops 全轮只准 1 次且 params 必须为空（查全部在营门店）。用语义相似度在全量结果里定 1 家，再按 authorized_shops 的 shopCode 过滤；之后禁止再查门店。唯一权限内门店才允许 shopClearCouponInfo（最多 3 次，必须带 shopCode）。查完或未定店立刻只输出 JSON。
   middleware: {}

@@ -44,6 +44,12 @@ public class FormDefinitionController {
                 TaskflowIdentity.tenantId(tenantId), status, categoryIds));
     }
 
+    @GetMapping("/code/{code}")
+    public Result<FormDefinitionVO> getByCode(@PathVariable String code,
+                                              @RequestParam(required = false) Long tenantId) {
+        return Result.ok(taskflowWebClient.formDefinitionByCode(code, TaskflowIdentity.tenantId(tenantId)));
+    }
+
     @GetMapping("/{id}")
     public Result<FormDefinitionVO> get(@PathVariable Long id,
                                        @RequestParam(required = false) Long tenantId) {

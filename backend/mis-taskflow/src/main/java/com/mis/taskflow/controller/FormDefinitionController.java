@@ -20,7 +20,8 @@ import java.util.List;
 /**
  * 业务表单注册内部 API。
  *
- * <p>对外路径由 BFF 暴露为 {@code /api/v1/form-definitions}（登记在 V128 的 sys_api 95051-95055）。
+ * <p>对外路径由 BFF 暴露为 {@code /api/v1/form-definitions}（登记在 V128 的 sys_api 95051-95055；
+ * 按 code 读取见 V191 的 95126）。
  *
  * <p>V133：表单不再有树，故 {@code GET /tree} 端点已移除（对应 sys_api 95051 行保留但休眠）；
  * 列表新增 {@code categoryIds} 多值精确过滤（逗号串由前端/BFF 传入，Spring 自动拆分为 List）。
@@ -40,6 +41,11 @@ public class FormDefinitionController {
                                                @RequestParam(required = false) String status,
                                                @RequestParam(required = false) List<Long> categoryIds) {
         return Result.ok(formService.list(tenantId, status, categoryIds));
+    }
+
+    @GetMapping("/code/{code}")
+    public Result<FormDefinitionVO> getByCode(@PathVariable String code, @RequestParam Long tenantId) {
+        return Result.ok(formService.getByCode(tenantId, code));
     }
 
     @GetMapping("/{id}")

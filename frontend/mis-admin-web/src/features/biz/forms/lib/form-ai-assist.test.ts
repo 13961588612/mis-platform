@@ -3,7 +3,9 @@ import type { FormFieldSchema } from '../types';
 import {
   buildFormAssistPrompt,
   canShowFormAiAssist,
+  formatAssistReply,
   parseFormAssistFields,
+  parseFormAssistPayload,
   pickAssistFields,
 } from './form-ai-assist';
 
@@ -32,6 +34,14 @@ describe('form-ai-assist', () => {
     const picked = pickAssistFields(schema, raw);
     expect(picked).toEqual({ orderNo: 'PO-1', amount: 128000, priority: 'HIGH' });
     expect(picked).not.toHaveProperty('ghost');
+  });
+
+  it('始终能格式化返回 JSON，并解析 items', () => {
+    const raw = '```json\n{"fields":{"shopCode":"0001"},"items":[{"couponId":"A"}]}\n```';
+    expect(formatAssistReply(raw)).toContain('"shopCode": "0001"');
+    const payload = parseFormAssistPayload(raw);
+    expect(payload.fields.shopCode).toBe('0001');
+    expect(payload.items).toEqual([{ couponId: 'A' }]);
   });
 
   it('prompt 注入 skill 与 schema key', () => {

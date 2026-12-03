@@ -31,7 +31,7 @@ import {
 } from '@/lib/api/form-definition';
 import { fetchBizCategoryTree, fetchBizCategories, type BizCategoryItem } from '@/lib/api/biz-category';
 import { fetchDefinitions, type WfDefinition } from '@/lib/api/workflow';
-import { hasFormLoader } from './forms/form-loaders';
+import { isKnownFormCode } from './forms/form-loaders';
 import { FormDefinitionDialog } from './form-definition-dialog';
 import { CategoryTreeSelect } from '@/components/common/category-tree-select';
 
@@ -356,7 +356,7 @@ export function FormDefinitionManagePage() {
               <tbody>
                 {visibleForms.map((item) => {
                   const st = STATUS_META[item.status] ?? STATUS_META[FORM_STATUS_ENABLED];
-                  const linked = hasFormLoader(item.code);
+                  const linked = isKnownFormCode(item.code);
                   return (
                     <tr key={item.id} className="border-t transition hover:bg-muted/40">
                       <td className="px-3 py-2">

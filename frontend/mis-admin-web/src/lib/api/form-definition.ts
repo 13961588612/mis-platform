@@ -91,6 +91,20 @@ export async function getFormDefinition(id: string, tenantId: string): Promise<F
   return res.data.data;
 }
 
+/** 按 formCode 读启用中的定义（`GET /api/v1/form-definitions/code/{code}`，V191）。 */
+export async function getFormDefinitionByCode(
+  code: string,
+  tenantId: string,
+): Promise<FormDefinitionItem> {
+  const res = await api.get<ApiResult<FormDefinitionItem | null>>(
+    `/form-definitions/code/${encodeURIComponent(code)}`,
+    { params: { tenantId } },
+  );
+  if (res.data.code !== 0) throw new Error(res.data.message || '获取表单定义失败');
+  if (!res.data.data) throw new Error('表单定义不存在');
+  return res.data.data;
+}
+
 /** 新建/更新请求体（对齐后端 `UpsertFormDefinitionRequest`）。`categoryId=null` 表示未分类。 */
 export interface UpsertFormDefinitionRequest {
   categoryId: number | null;

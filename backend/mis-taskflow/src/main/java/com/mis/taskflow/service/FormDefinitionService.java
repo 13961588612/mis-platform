@@ -88,6 +88,23 @@ public class FormDefinitionService {
         return toVo(require(id, tenantId));
     }
 
+    /**
+     * 按 formCode 取启用中的定义（填单页读 Agent/Skill，不要求表单管理员权限）。
+     *
+     * <p>停用或软删一律 {@code NOT_FOUND}，避免对业务用户泄露停用项。
+     */
+    @Transactional(readOnly = true)
+    public FormDefinitionVO getByCode(Long tenantId, String code) {
+        if (!StringUtils.hasText(code)) {
+            throw new BusinessException(ResultCode.VALIDATION_ERROR, "表单编码不能为空");
+        }
+        FormDefinition found = formRepository.findByTenantIdAndCode(tenantId, code.trim())
+                .filter(f -> f.getDeleted() != null && f.getDeleted() == 0)
+                .filter(f -> FormDefinition.STATUS_ENABLED.equals(f.getStatus()))
+                .orElseThrow(() -> new BusinessException(ResultCode.NOT_FOUND, "表单定义不存在"));
+        return toVo(found);
+    }
+
     /** 流程定义侧反查：挂在该本地流程上的表单 code 列表（按排序）。 */
     @Transactional(readOnly = true)
     public List<String> listFormCodesByWorkflowDefinitionId(Long tenantId, Long workflowDefinitionId) {

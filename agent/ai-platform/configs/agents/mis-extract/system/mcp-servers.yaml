@@ -1,0 +1,15 @@
+# =============================================================================
+# mis-extract — MCP Server 连接配置
+# =============================================================================
+# 闭店退券辅助填单：CRM 在营门店 listShops、券明细 shopClearCouponInfo。
+# endpoint 按正式/测试环境改成实际 mcp-extract 地址。
+# =============================================================================
+
+mcp_servers:
+  - name: mcp-extract
+    transport: streamable_http
+    endpoint: "http://10.254.3.2:3335/mcp"
+    enabled: true
+    description: 抽取 API（CRM 门店 / 闭店退券券明细）
+    timeout: 60
+    auto_connect: false

@@ -123,6 +123,9 @@ sys_menu（UI 树）                    sys_menu_api              sys_api
 | agent:session:list | 菜单页 | **运营**会话管理（看全部）；含单轮/批量耗时（V50+V61） |
 | agent:chat:use / ai:chat:use | 本地对话 / 问数 | **本人**会话：列表/详情/消息/删（V184+V185）；本地对话 Agent 下拉 `GET /agent-ops/agents`（**92112**，V187 并集绑 92032；运营仍用 `agent:agent:list`） |
 | ai:skill:form-assist:run | 按钮 92207（V173，挂 92200） | 表单辅助录入示例技能 `form-assist` 执行权；业务填单页「辅助录入」显隐与此码（及表单绑定的 skill_id）挂钩 |
+| ai:skill:spm-coupon-close-assist:run | 按钮 92208（V191） | 闭店退券辅助填单技能执行权 |
+| ai:skill:extract-crm-shop:run | 按钮 92209（V191） | CRM 在营门店 `listShops` |
+| ai:skill:extract-spm-coupon:run | 按钮 92210（V191） | 闭店退券 `shopClearCouponInfo`（须已有唯一门店） |
 
 ## 4. 菜单树结构（数据库种子）
 
@@ -232,6 +235,8 @@ if (hasPermission('system:user:edit')) { ... }
 
 Copilot 语音转写：`POST /api/v1/agent-ops/speech/transcribe`（sys_api **93233** / code **00920079**，V167；绑 `agent:chat:use` 92032）。音频不进会话附件。
 
+Copilot 附件上传：`POST /api/v1/agent-ops/files/upload`（sys_api **93239** / code **00920085**，V192；绑 `agent:chat:use` 92032）。薄转发 ai-platform，deny-unmapped 未登记会 40300。
+
 会话权限分域（**V184/V185**）：
 
 | 接口 | sys_api | 运营 `agent:session:list` / 删 `agent:session:delete` | 本人 `agent:chat:use` + `ai:chat:use` |
@@ -277,6 +282,7 @@ Copilot 语音转写：`POST /api/v1/agent-ops/speech/transcribe`（sys_api **93
 | `spm:coupon:close-cleanup:edit` | 按钮 96042 | 新建/保存；POST/PUT `/api/v1/spm/coupon/**`（**96112–96113**） |
 | `spm:coupon:close-cleanup:audit` | 按钮 96043 | 审核；`POST .../coupon/shop-close-cleanup/*/audit`（**96111**） |
 | `spm:coupon:close-cleanup:delete` | 按钮 96044 | 删除；`DELETE /api/v1/spm/coupon/**`（**96114**） |
+| （辅助填单读注册） | 菜单 96041 另绑 **95126** | `GET /api/v1/form-definitions/code/{code}`（V191）；显隐另需 `ai:skill:{skill}:run` |
 
 V179 起取消 `/api/v1/spm/**` 四方法 **authOnly** 通配（96091–96094 已停用）。V180 增加闭店退券分码。仅内网改由 BFF `mis.access.apps.spm`（Host 白名单）。与 `spm-report` 智能体、老 `mis.bff.smp` 无关。
 
