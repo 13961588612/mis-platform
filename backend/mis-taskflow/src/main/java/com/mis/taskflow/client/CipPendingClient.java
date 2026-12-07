@@ -50,6 +50,12 @@ public class CipPendingClient {
         String url = trimSlash(properties.getOaBaseUrl()) + path + "?token=" + token;
         String taskId = payload == null ? "" : String.valueOf(payload.getOrDefault("taskId", ""));
         long t0 = System.currentTimeMillis();
+        log.info("{} request taskId={} path={} registerCodePresent={} receiverPresent={} hasUrl={} state={}",
+                logKey, taskId, path,
+                hasText(payload, "registerCode"),
+                hasText(payload, "noneBindingReceiver"),
+                hasText(payload, "url"),
+                payload == null ? "" : String.valueOf(payload.getOrDefault("state", "")));
         try {
             String raw = client().post()
                     .uri(url)
@@ -63,10 +69,13 @@ public class CipPendingClient {
             if (ex.getStatusCode().value() == 401) {
                 cached.set(null);
             }
-            log.warn("cip_pending_fail {} http taskId={} status={} elapsedMs={}",
-                    logKey, taskId, ex.getStatusCode().value(), System.currentTimeMillis() - t0);
+            log.warn("cip_pending_fail {} http taskId={} status={} body={} elapsedMs={}",
+                    logKey, taskId, ex.getStatusCode().value(),
+                    truncate(ex.getResponseBodyAsString(), 300), System.currentTimeMillis() - t0);
             throw new IllegalStateException("CIP " + logKey + " HTTP " + ex.getStatusCode().value());
         } catch (IllegalStateException ex) {
+            log.warn("cip_pending_fail {} biz taskId={} msg={} elapsedMs={}",
+                    logKey, taskId, truncate(ex.getMessage(), 300), System.currentTimeMillis() - t0);
             throw ex;
         } catch (Exception ex) {
             log.warn("cip_pending_fail {} upstream taskId={} type={} msg={} elapsedMs={}",
@@ -85,6 +94,8 @@ public class CipPendingClient {
         }
         String url = trimSlash(properties.getOaBaseUrl()) + "/seeyon/rest/token";
         long t0 = System.currentTimeMillis();
+        log.info("cip rest/token request userPresent={}",
+                properties.getRestUsername() != null && !properties.getRestUsername().isBlank());
         Map<String, String> body = new LinkedHashMap<>();
         body.put("userName", properties.getRestUsername());
         body.put("password", properties.getRestPassword());
@@ -99,6 +110,8 @@ public class CipPendingClient {
             String tokenId = node.hasNonNull("id") ? node.get("id").asText() : null;
             if (tokenId == null || tokenId.isBlank() || "-1".equals(tokenId)) {
                 cached.set(null);
+                log.warn("cip_pending_fail rest_token rejected elapsedMs={} body={}",
+                        System.currentTimeMillis() - t0, truncate(raw, 200));
                 throw new IllegalStateException("CIP REST token 无效");
             }
             cached.set(new CachedToken(properties.getOaBaseUrl(), tokenId, now + 10 * 60_000L));
@@ -126,7 +139,12 @@ public class CipPendingClient {
         }
         JsonNode node = objectMapper.readTree(raw);
         if (node.has("success") && node.get("success").isBoolean() && !node.get("success").asBoolean()) {
-            throw new IllegalStateException("CIP 返回 success=false");
+            String detail = firstText(node, "message", "errorMessage", "errorMsg", "error_msg", "msg", "error");
+            String body = truncate(raw.replaceAll("\\s+", " "), 400);
+            throw new IllegalStateException(
+                    detail == null || detail.isBlank()
+                            ? "CIP 返回 success=false body=" + body
+                            : "CIP 返回 success=false: " + truncate(detail, 200) + " body=" + body);
         }
         if (node.hasNonNull("code")) {
             String code = node.get("code").asText();
@@ -155,6 +173,28 @@ public class CipPendingClient {
             return "";
         }
         return v.length() <= max ? v : v.substring(0, max);
+    }
+
+    private static boolean hasText(Map<String, Object> payload, String key) {
+        if (payload == null || key == null) {
+            return false;
+        }
+        Object v = payload.get(key);
+        return v != null && !String.valueOf(v).isBlank();
+    }
+
+    private static String firstText(JsonNode node, String... keys) {
+        for (String key : keys) {
+            if (!node.hasNonNull(key)) {
+                continue;
+            }
+            JsonNode v = node.get(key);
+            String text = v.isTextual() || v.isNumber() || v.isBoolean() ? v.asText() : v.toString();
+            if (text != null && !text.isBlank() && !"null".equalsIgnoreCase(text)) {
+                return text.trim();
+            }
+        }
+        return null;
     }
 
     private record CachedToken(String baseUrl, String token, long expiresAtMs) {

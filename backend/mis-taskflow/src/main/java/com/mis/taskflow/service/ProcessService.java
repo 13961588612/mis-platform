@@ -10,6 +10,7 @@ import com.mis.taskflow.domain.entity.FormRecord;
 import com.mis.taskflow.domain.entity.SysTask;
 import com.mis.taskflow.domain.entity.WfDefinition;
 import com.mis.taskflow.domain.entity.WfEdge;
+import com.mis.taskflow.client.IamUserClient;
 import com.mis.taskflow.domain.entity.WfHistory;
 import com.mis.taskflow.domain.entity.WfInstance;
 import com.mis.taskflow.domain.entity.WfNode;
@@ -43,8 +44,11 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
 
 import java.time.LocalDateTime;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 
 /**
  * 流程引擎核心（P5）。
@@ -87,6 +91,7 @@ public class ProcessService {
     private final MessageService messageService;
     private final ExecutionTaskService executionTaskService;
     private final CipPendingSyncService cipPendingSyncService;
+    private final IamUserClient iamUserClient;
 
     public ProcessService(WfDefinitionRepository definitionRepository,
                           WfNodeRepository nodeRepository,
@@ -101,7 +106,8 @@ public class ProcessService {
                           TaskService taskService,
                           MessageService messageService,
                           ExecutionTaskService executionTaskService,
-                          CipPendingSyncService cipPendingSyncService) {
+                          CipPendingSyncService cipPendingSyncService,
+                          IamUserClient iamUserClient) {
         this.definitionRepository = definitionRepository;
         this.nodeRepository = nodeRepository;
         this.edgeRepository = edgeRepository;
@@ -116,6 +122,7 @@ public class ProcessService {
         this.messageService = messageService;
         this.executionTaskService = executionTaskService;
         this.cipPendingSyncService = cipPendingSyncService;
+        this.iamUserClient = iamUserClient;
     }
 
     /**
@@ -216,7 +223,8 @@ public class ProcessService {
             instance.setUpdatedAt(now);
             instanceRepository.save(instance);
 
-            recordHistory(instance.getId(), wfTask.getNodeCode(), operatorId, wfTask.getAssigneeName(),
+            recordHistory(instance.getId(), wfTask.getNodeCode(), operatorId,
+                    resolveOperatorName(instance.getTenantId(), operatorId, wfTask.getAssigneeName()),
                     WfHistory.OP_REJECT, wfTask.getNodeCode(), null, req.comment(), now);
 
             notify(instance, "REJECT", "申请被驳回", trimDefault(req.comment(), "您的申请已被驳回"));
@@ -247,7 +255,8 @@ public class ProcessService {
                 .findFirst()
                 .orElseThrow(() -> new BusinessException(ResultCode.VALIDATION_ERROR, "当前节点不存在"));
 
-        recordHistory(instance.getId(), currentNode.getNodeCode(), operatorId, wfTask.getAssigneeName(),
+        recordHistory(instance.getId(), currentNode.getNodeCode(), operatorId,
+                resolveOperatorName(instance.getTenantId(), operatorId, wfTask.getAssigneeName()),
                 WfHistory.OP_APPROVE, currentNode.getNodeCode(), null, req.comment(), now);
 
         // 会签/路由节点：等待聚合条件满足再推进
@@ -575,7 +584,9 @@ public class ProcessService {
         String taskTitle = instance.getTitle();
         short priority = resolveStartPriority(instance);
         LocalDateTime due = resolveTaskDue(instance, node, now);
+        Map<Long, String> displayNames = iamUserClient.findDisplayNames(instance.getTenantId(), assignees);
         for (Long assignee : assignees) {
+            String assigneeName = blankToNull(displayNames.get(assignee));
             Long sysTaskId = taskService.createTask(instance.getTenantId(), instance.getInitiatorId(),
                     new CreateTaskRequest(
                             instance.getDefinitionCode(),
@@ -584,7 +595,7 @@ public class ProcessService {
                             taskTitle,
                             node.getNodeCode(),
                             assignee,
-                            null,
+                            assigneeName,
                             priority,
                             due,
                             "{\"wfInstanceId\":" + instance.getId() + ",\"wfNode\":\"" + node.getNodeCode() + "\"}",
@@ -602,7 +613,7 @@ public class ProcessService {
             wfTask.setTaskType(WfTask.TYPE_APPROVE);
             wfTask.setSysTaskId(sysTaskId);
             wfTask.setAssigneeId(assignee);
-            wfTask.setAssigneeName(null);
+            wfTask.setAssigneeName(assigneeName);
             wfTask.setStatus(WfTask.STATUS_PENDING);
             wfTask.setDueDate(due);
             wfTask.setCreatedAt(now);
@@ -661,7 +672,9 @@ public class ProcessService {
         String appCode = instance.getAppCode();
         String ccTitle = "抄送 · " + instance.getTitle();
         short priority = resolveStartPriority(instance);
+        Map<Long, String> displayNames = iamUserClient.findDisplayNames(instance.getTenantId(), recipients);
         for (Long recipient : recipients) {
+            String recipientName = blankToNull(displayNames.get(recipient));
             Long sysTaskId = taskService.createTask(instance.getTenantId(), instance.getInitiatorId(),
                     new CreateTaskRequest(
                             SysTask.TYPE_CC,
@@ -670,7 +683,7 @@ public class ProcessService {
                             ccTitle,
                             node.getNodeCode(),
                             recipient,
-                            null,
+                            recipientName,
                             priority,
                             null,
                             "{\"wfInstanceId\":" + instance.getId()
@@ -690,7 +703,7 @@ public class ProcessService {
             wfTask.setTaskType(WfTask.TYPE_CC);
             wfTask.setSysTaskId(sysTaskId);
             wfTask.setAssigneeId(recipient);
-            wfTask.setAssigneeName(null);
+            wfTask.setAssigneeName(recipientName);
             // 抄送不阻塞：wf 侧立即完成
             wfTask.setStatus(WfTask.STATUS_COMPLETED);
             wfTask.setCompletedAt(now);
@@ -764,11 +777,38 @@ public class ProcessService {
     public ProcessDetailVO detail(Long instanceId, Long tenantId, Long viewerId) {
         WfInstance instance = instanceRepository.findByIdAndTenantId(instanceId, tenantId)
                 .orElseThrow(() -> new BusinessException(ResultCode.NOT_FOUND, "流程实例不存在"));
-        List<WfTaskVO> tasks = wfTaskRepository.findByInstanceIdOrderByCreatedAtAsc(instanceId).stream()
-                .map(this::toTaskVo).toList();
-        List<WfHistoryVO> history = historyRepository.findByInstanceIdOrderByCreatedAtAsc(instanceId).stream()
-                .map(h -> new WfHistoryVO(String.valueOf(h.getId()), h.getNodeCode(), nullableId(h.getOperatorId()),
-                        h.getOperatorName(), h.getOperation(), h.getFromNode(), h.getToNode(),
+        List<WfNode> nodes = nodeRepository.findByDefinitionIdOrderBySortOrderAsc(instance.getDefinitionId());
+        Map<String, String> nodeNames = new LinkedHashMap<>();
+        for (WfNode n : nodes) {
+            if (n.getNodeCode() != null && !nodeNames.containsKey(n.getNodeCode())) {
+                nodeNames.put(n.getNodeCode(), n.getNodeName());
+            }
+        }
+        List<WfTask> wfTasks = wfTaskRepository.findByInstanceIdOrderByCreatedAtAsc(instanceId);
+        List<Long> nameLookupIds = new ArrayList<>();
+        for (WfTask t : wfTasks) {
+            if (t.getAssigneeId() != null && !StringUtils.hasText(t.getAssigneeName())) {
+                nameLookupIds.add(t.getAssigneeId());
+            }
+        }
+        List<WfHistory> rows = historyRepository.findByInstanceIdOrderByCreatedAtAsc(instanceId);
+        for (WfHistory h : rows) {
+            if (h.getOperatorId() != null && !StringUtils.hasText(h.getOperatorName())) {
+                nameLookupIds.add(h.getOperatorId());
+            }
+        }
+        Map<Long, String> displayNames = iamUserClient.findDisplayNames(tenantId, nameLookupIds);
+        List<WfTaskVO> tasks = wfTasks.stream()
+                .map(t -> toTaskVo(t, displayNames.get(t.getAssigneeId())))
+                .toList();
+        List<WfHistoryVO> history = rows.stream()
+                .map(h -> new WfHistoryVO(
+                        String.valueOf(h.getId()),
+                        h.getNodeCode(),
+                        blankToNull(nodeNames.get(h.getNodeCode())),
+                        nullableId(h.getOperatorId()),
+                        firstNonBlank(h.getOperatorName(), displayNames.get(h.getOperatorId())),
+                        h.getOperation(), h.getFromNode(), h.getToNode(),
                         h.getComment(), h.getCreatedAt()))
                 .toList();
         boolean canWithdraw = TaskflowStatus.Instance.RUNNING.equals(instance.getStatus())
@@ -1022,10 +1062,32 @@ public class ProcessService {
     }
 
     private WfTaskVO toTaskVo(WfTask t) {
+        return toTaskVo(t, null);
+    }
+
+    private WfTaskVO toTaskVo(WfTask t, String resolvedAssigneeName) {
         return new WfTaskVO(
                 String.valueOf(t.getId()), String.valueOf(t.getInstanceId()), t.getNodeCode(), t.getNodeName(),
                 t.getTaskType(), nullableId(t.getSysTaskId()), String.valueOf(t.getAssigneeId()),
-                t.getAssigneeName(), t.getStatus(), t.getDueDate(), t.getCreatedAt(), t.getCompletedAt());
+                firstNonBlank(t.getAssigneeName(), resolvedAssigneeName),
+                t.getStatus(), t.getDueDate(), t.getCreatedAt(), t.getCompletedAt());
+    }
+
+    private String resolveOperatorName(Long tenantId, Long operatorId, String storedName) {
+        if (StringUtils.hasText(storedName)) {
+            return storedName.trim();
+        }
+        return blankToNull(iamUserClient.findDisplayName(tenantId, operatorId));
+    }
+
+    private static String firstNonBlank(String a, String b) {
+        if (StringUtils.hasText(a)) {
+            return a.trim();
+        }
+        if (StringUtils.hasText(b)) {
+            return b.trim();
+        }
+        return null;
     }
 
     private static String nullableId(Long id) {

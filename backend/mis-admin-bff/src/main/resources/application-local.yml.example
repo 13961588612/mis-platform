@@ -1,0 +1,14 @@
+# 复制为同目录 application-local.yml 后填写（已 gitignore，勿提交）。
+# CIP 待办打开页验 v5ticket：mis.embed.ticket-hosts.seeyon-a8
+mis:
+  embed:
+    ticket-hosts:
+      seeyon-a8:
+        provider: seeyon
+        auth-mode: handshake
+        # BFF 调 thirdpartyController.do / orgMember 的 OA 根（不要尾斜杠）
+        base-url: http://oa.springland.com.cn:81
+        rest-username: ""
+        rest-password: ""
+        connect-timeout-ms: 5000
+        read-timeout-ms: 10000

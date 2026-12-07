@@ -237,16 +237,35 @@ public class EmbedIdentityService {
         long t0 = System.currentTimeMillis();
 
         log.info("oa pending-login start: hostId={}, ticketFp={}", hostId, ticketFp);
-        TicketMappedUser mapped = resolveTicketMappedUser(
-                request, properties.getTicketHosts(), false, "pending-login");
+        TicketMappedUser mapped;
+        try {
+            mapped = resolveTicketMappedUser(
+                    request, properties.getTicketHosts(), false, "pending-login");
+        } catch (BusinessException ex) {
+            log.warn("oa pending-login map fail: hostId={}, ticketFp={}, code={}, msg={}, elapsedMs={}",
+                    hostId, ticketFp, ex.getCode(), ex.getMessage(), System.currentTimeMillis() - t0);
+            throw ex;
+        }
+        log.info("oa pending-login mapped: hostId={}, ticketFp={}, mappedBy={}, mappedUserId={}",
+                hostId, ticketFp, mapped.mappedBy(), mapped.misUserId());
         if ("shadow".equals(mapped.mappedBy())) {
             auditTicket(hostId, ticketFp, mapped.externalUserId(), mapped.phoneHash(),
                     "shadow_forbidden_for_pending", null);
             throw rejectTicket(hostId, ticketFp, mapped.externalUserId(), "shadow_forbidden_for_console");
         }
 
-        AuthWebClient.IssuedSession session = authWebClient.issueSession(
-                mapped.misUserId(), "system", "致远 CIP 待办登录成功", call);
+        log.info("oa pending-login issue-session: hostId={}, ticketFp={}, userId={}",
+                hostId, ticketFp, mapped.misUserId());
+        AuthWebClient.IssuedSession session;
+        try {
+            session = authWebClient.issueSession(
+                    mapped.misUserId(), "system", "致远 CIP 待办登录成功", call);
+        } catch (BusinessException ex) {
+            log.warn("oa pending-login issue-session fail: hostId={}, ticketFp={}, userId={}, code={}, msg={}, elapsedMs={}",
+                    hostId, ticketFp, mapped.misUserId(), ex.getCode(), ex.getMessage(),
+                    System.currentTimeMillis() - t0);
+            throw ex;
+        }
         Long tenantId = mapped.host().tenantId() == null ? 1L : mapped.host().tenantId();
         log.info("oa pending-login done: hostId={}, ticketFp={}, mappedBy={}, mappedUserId={}, tenantId={}, elapsedMs={}",
                 hostId, ticketFp, mapped.mappedBy(), mapped.misUserId(),
@@ -313,24 +332,48 @@ public class EmbedIdentityService {
 
         AgentExternalIdentity mapping = mapper.findIdentityMapping(hostId, externalUserId).orElse(null);
         if (mapping != null && mapping.isActive()) {
+            log.info("embed {} map explicit: hostId={}, ticketFp={}, mappedUserId={}",
+                    purpose, hostId, ticketFp, mapping.misUserId());
             return new TicketMappedUser(host, mapping.misUserId(), "explicit", externalUserId, phoneHash);
         }
 
-        if (properties.isPhoneMatchEnabled() && phone != null && !phone.isBlank() && host.tenantId() != null) {
-            List<IamUserVO> users = iamWebClient.findNormalUsersByPhone(host.tenantId(), phone);
-            if (users.size() > 1) {
+        boolean phoneMatch = properties.isPhoneMatchEnabled() && phone != null && !phone.isBlank();
+        if (phoneMatch && host.tenantId() == null) {
+            log.warn("embed {} skip phone-match: hostId={}, ticketFp={}, reason=host_tenant_id_blank",
+                    purpose, hostId, ticketFp);
+        }
+        if (phoneMatch && host.tenantId() != null) {
+            log.info("embed {} iam-by-phone: hostId={}, ticketFp={}, tenantId={}",
+                    purpose, hostId, ticketFp, host.tenantId());
+            List<IamUserVO> users;
+            try {
+                users = iamWebClient.findNormalUsersByPhone(host.tenantId(), phone);
+            } catch (BusinessException ex) {
+                log.warn("embed {} iam-by-phone fail: hostId={}, ticketFp={}, tenantId={}, code={}, msg={}",
+                        purpose, hostId, ticketFp, host.tenantId(), ex.getCode(), ex.getMessage());
+                throw ex;
+            }
+            int matchCount = users == null ? 0 : users.size();
+            log.info("embed {} iam-by-phone result: hostId={}, ticketFp={}, matchCount={}",
+                    purpose, hostId, ticketFp, matchCount);
+            if (matchCount > 1) {
                 auditTicket(hostId, ticketFp, externalUserId, phoneHash, "phone_ambiguous", null);
                 throw rejectTicket(hostId, ticketFp, externalUserId, "phone_ambiguous");
             }
-            if (users.size() == 1) {
+            if (matchCount == 1) {
                 IamUserVO user = users.get(0);
-                return new TicketMappedUser(host, parseUserId(user.id()), "phone", externalUserId, phoneHash);
+                Long misUserId = parseUserId(user.id());
+                log.info("embed {} map phone: hostId={}, ticketFp={}, mappedUserId={}",
+                        purpose, hostId, ticketFp, misUserId);
+                return new TicketMappedUser(host, misUserId, "phone", externalUserId, phoneHash);
             }
             auditTicket(hostId, ticketFp, externalUserId, phoneHash, "phone_not_found", null);
             throw rejectTicket(hostId, ticketFp, externalUserId, "phone_not_found");
         }
 
         if (host.shadowMisUserId() != null && !host.shadowMisUserId().isBlank()) {
+            log.info("embed {} map shadow: hostId={}, ticketFp={}, mappedUserId={}",
+                    purpose, hostId, ticketFp, host.shadowMisUserId());
             return new TicketMappedUser(
                     host, parseUserId(host.shadowMisUserId()), "shadow", externalUserId, phoneHash);
         }

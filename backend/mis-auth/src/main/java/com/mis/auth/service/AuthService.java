@@ -21,6 +21,8 @@ import com.mis.common.security.jwt.JwtClaims;
 import com.mis.common.security.jwt.JwtIssuer;
 import com.mis.common.security.jwt.JwtProperties;
 import com.mis.common.security.jwt.JwtVerifier;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -36,6 +38,8 @@ import java.util.List;
  */
 @Service
 public class AuthService {
+
+    private static final Logger log = LoggerFactory.getLogger(AuthService.class);
 
     private final SysAppRepository sysAppRepository;
     private final IamUserClient iamUserClient;
@@ -134,23 +138,42 @@ public class AuthService {
         if (userId == null) {
             throw new BusinessException(ResultCode.VALIDATION_ERROR, "缺少 userId");
         }
-        SysApp app = sysAppRepository.findByCodeAndStatus(appCode, 1)
-                .orElseThrow(() -> new BusinessException(ResultCode.NOT_FOUND, "APP 不存在"));
-        AuthUserPayload user = iamUserClient.findById(userId);
-        if (user == null || !user.isActive()) {
-            throw new BusinessException(ResultCode.UNAUTHORIZED, "用户不可用");
+        log.info("issueSessionByUser start: userId={}, appCode={}", userId, appCode);
+        try {
+            SysApp app = sysAppRepository.findByCodeAndStatus(appCode, 1)
+                    .orElse(null);
+            if (app == null) {
+                log.warn("issueSessionByUser fail: userId={}, appCode={}, reason=app_not_found",
+                        userId, appCode);
+                throw new BusinessException(ResultCode.NOT_FOUND, "APP 不存在");
+            }
+            AuthUserPayload user = iamUserClient.findById(userId);
+            if (user == null || !user.isActive()) {
+                log.warn("issueSessionByUser user unavailable: userId={}, appCode={}, found={}",
+                        userId, appCode, user != null);
+                throw new BusinessException(ResultCode.UNAUTHORIZED, "用户不可用");
+            }
+
+            iamUserClient.loadAndCachePermissions(user.userId());
+
+            List<String> roles = user.roleCodes() != null ? user.roleCodes() : List.of();
+            long permVersion = resolvePermVersion(user, app);
+            IssuedAccessToken accessToken = issueAccessToken(user, app, roles, permVersion);
+            String refreshToken = refreshTokenService.issue(user.userId(), app.getId());
+
+            String logMsg = source == null || source.isBlank() ? "内部签发会话" : source;
+            recordLoginLog(app, user.userId(), user.username(), 1, logMsg, clientInfo);
+            log.info("issueSessionByUser ok: userId={}, appCode={}", userId, app.getCode());
+            return new LoginResult(toLoginResponse(user, app, roles, accessToken), refreshToken, app.getCode());
+        } catch (BusinessException ex) {
+            log.warn("issueSessionByUser fail: userId={}, appCode={}, code={}, msg={}",
+                    userId, appCode, ex.getCode(), ex.getMessage());
+            throw ex;
+        } catch (Exception ex) {
+            log.error("issueSessionByUser unexpected: userId={}, appCode={}, type={}, msg={}",
+                    userId, appCode, ex.getClass().getSimpleName(), ex.getMessage());
+            throw new BusinessException(ResultCode.INTERNAL_ERROR, "签发会话失败: " + ex.getMessage());
         }
-
-        iamUserClient.loadAndCachePermissions(user.userId());
-
-        List<String> roles = user.roleCodes() != null ? user.roleCodes() : List.of();
-        long permVersion = resolvePermVersion(user, app);
-        IssuedAccessToken accessToken = issueAccessToken(user, app, roles, permVersion);
-        String refreshToken = refreshTokenService.issue(user.userId(), app.getId());
-
-        String logMsg = source == null || source.isBlank() ? "内部签发会话" : source;
-        recordLoginLog(app, user.userId(), user.username(), 1, logMsg, clientInfo);
-        return new LoginResult(toLoginResponse(user, app, roles, accessToken), refreshToken, app.getCode());
     }
 
     @Transactional

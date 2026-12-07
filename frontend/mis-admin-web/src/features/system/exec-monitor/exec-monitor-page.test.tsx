@@ -11,6 +11,8 @@ import { MemoryRouter } from 'react-router-dom';
 import { ExecMonitorPage } from './exec-monitor-page';
 import * as execApi from '@/lib/api/exec-monitor';
 
+vi.mock('sonner', () => ({ toast: { error: vi.fn(), success: vi.fn() } }));
+
 vi.mock('@/lib/api/exec-monitor', () => ({
   fetchExecTasks: vi.fn(),
   retryExecTask: vi.fn(),
@@ -93,5 +95,56 @@ describe('ExecMonitorPage', () => {
       </MemoryRouter>,
     );
     expect(await screen.findByText('暂无执行任务')).toBeTruthy();
+  });
+
+  it('OA 异常本地未办可补推送', async () => {
+    vi.mocked(execApi.fetchExecTasks).mockResolvedValue({ page: 1, size: 20, total: 0, list: [] });
+    vi.mocked(execApi.fetchCipGaps).mockResolvedValue([
+      {
+        kind: 'RECEIVE_MISSING',
+        sysTaskId: '99',
+        status: 'PENDING',
+        bizTitle: '请假',
+        assigneeId: '7',
+        assigneeName: '张三',
+        errorMsg: 'CIP 返回 success=false',
+        canPush: true,
+        blockReason: null,
+      },
+    ]);
+    render(
+      <MemoryRouter>
+        <ExecMonitorPage />
+      </MemoryRouter>,
+    );
+    fireEvent.click(await screen.findByText('OA 待办异常'));
+    expect(await screen.findByText(/应推未达/)).toBeTruthy();
+    expect(screen.getByText('CIP 返回 success=false')).toBeTruthy();
+    fireEvent.click(screen.getByText('补推送'));
+    await waitFor(() => expect(execApi.retransmitCip).toHaveBeenCalledWith('99', '1'));
+  });
+
+  it('OA 异常本地已处理不允许补推', async () => {
+    vi.mocked(execApi.fetchExecTasks).mockResolvedValue({ page: 1, size: 20, total: 0, list: [] });
+    vi.mocked(execApi.fetchCipGaps).mockResolvedValue([
+      {
+        kind: 'UPDATE_MISSING',
+        sysTaskId: '88',
+        status: 'APPROVED',
+        bizTitle: '请假',
+        assigneeId: '7',
+        canPush: false,
+        blockReason: '本地已处理，不允许补推送',
+      },
+    ]);
+    render(
+      <MemoryRouter>
+        <ExecMonitorPage />
+      </MemoryRouter>,
+    );
+    fireEvent.click(await screen.findByText('OA 待办异常'));
+    expect(await screen.findByText('本地已处理，不允许补推送')).toBeTruthy();
+    expect(screen.queryByText('补推送')).toBeNull();
+    expect(screen.getByText('不可补推')).toBeTruthy();
   });
 });

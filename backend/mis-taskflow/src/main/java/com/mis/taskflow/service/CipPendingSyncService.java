@@ -5,6 +5,7 @@ import com.mis.common.core.exception.BusinessException;
 import com.mis.common.core.exception.ResultCode;
 import com.mis.taskflow.client.IamPhoneClient;
 import com.mis.taskflow.config.CipProperties;
+import com.mis.taskflow.domain.entity.BizExecutionTask;
 import com.mis.taskflow.domain.entity.SysTask;
 import com.mis.taskflow.domain.entity.WfInstance;
 import com.mis.taskflow.domain.repository.BizExecutionTaskRepository;
@@ -68,13 +69,22 @@ public class CipPendingSyncService {
 
     public void enqueueReceive(Long tenantId, Long sysTaskId, WfInstance instance, boolean force) {
         if (!properties.isReady() || sysTaskId == null) {
+            if (sysTaskId != null && properties.isEnabled()) {
+                log.warn("cip_pending_skip_not_ready taskId={} reason={}",
+                        sysTaskId, properties.notReadyReason());
+            }
             return;
         }
         SysTask task = taskRepository.findById(sysTaskId).orElse(null);
         if (task == null || !tenantId.equals(task.getTenantId()) || SysTask.TYPE_CC.equals(task.getTaskType())) {
             return;
         }
+        if (!isOpen(task.getStatus())) {
+            log.info("cip_pending_skip_local_closed taskId={} status={}", sysTaskId, task.getStatus());
+            return;
+        }
         if (!force && hasInFlight(CipActionTypes.RECEIVE, sysTaskId)) {
+            log.info("cip_pending_skip_in_flight taskId={} action=receive", sysTaskId);
             return;
         }
         String phone = iamPhoneClient.findPhone(task.getAssigneeId());
@@ -95,6 +105,10 @@ public class CipPendingSyncService {
             Long tenantId, Long sysTaskId, WfInstance instance,
             String state, String subState, boolean force) {
         if (!properties.isReady() || sysTaskId == null) {
+            if (sysTaskId != null && properties.isEnabled()) {
+                log.warn("cip_pending_skip_not_ready taskId={} reason={} action=update",
+                        sysTaskId, properties.notReadyReason());
+            }
             return;
         }
         SysTask task = taskRepository.findById(sysTaskId).orElse(null);
@@ -102,6 +116,7 @@ public class CipPendingSyncService {
             return;
         }
         if (!force && hasInFlight(CipActionTypes.UPDATE, sysTaskId)) {
+            log.info("cip_pending_skip_in_flight taskId={} action=update", sysTaskId);
             return;
         }
         Map<String, Object> payload = updatePayload(task, state, subState);
@@ -109,9 +124,15 @@ public class CipPendingSyncService {
         log.info("cip_pending_update queued taskId={} state={} subState={}", sysTaskId, state, subState);
     }
 
-    /** 按当前 MIS 状态再发（单边重传）。不改审批结论。 */
+    /**
+     * 人工补推送 OA 待办。仅本地未办（PENDING/APPROVING）允许；已同意/驳回/撤销/过期拒绝。
+     * 不改审批结论。
+     */
     public void retransmit(Long tenantId, Long sysTaskId) {
+        log.info("cip_pending_retransmit start taskId={}", sysTaskId);
         if (!properties.isReady()) {
+            log.warn("cip_pending_retransmit fail taskId={} reason={}",
+                    sysTaskId, properties.notReadyReason());
             throw new BusinessException(ResultCode.VALIDATION_ERROR, "CIP 未启用或配置不完整");
         }
         SysTask task = taskRepository.findById(sysTaskId)
@@ -122,16 +143,17 @@ public class CipPendingSyncService {
         if (SysTask.TYPE_CC.equals(task.getTaskType())) {
             throw new BusinessException(ResultCode.VALIDATION_ERROR, "抄送不推 CIP");
         }
-        WfInstance instance = loadInstance(task);
-        if (isOpen(task.getStatus())) {
-            enqueueReceive(tenantId, sysTaskId, instance, true);
-            return;
+        if (!isOpen(task.getStatus())) {
+            throw new BusinessException(ResultCode.VALIDATION_ERROR, "本地已处理，不允许补推送");
         }
-        if (!hasSuccess(CipActionTypes.RECEIVE, sysTaskId)) {
-            enqueueReceive(tenantId, sysTaskId, instance, true);
+        String phone = iamPhoneClient.findPhone(task.getAssigneeId());
+        if (!StringUtils.hasText(phone)) {
+            log.warn("cip_pending_retransmit fail taskId={} reason=no_phone assigneeId={}",
+                    sysTaskId, task.getAssigneeId());
+            throw new BusinessException(ResultCode.VALIDATION_ERROR, "处理人无手机号，无法补推送");
         }
-        String[] st = updateStateOf(task.getStatus());
-        enqueueUpdate(tenantId, sysTaskId, instance, st[0], st[1], true);
+        enqueueReceive(tenantId, sysTaskId, loadInstance(task), true);
+        log.info("cip_pending_retransmit queued taskId={}", sysTaskId);
     }
 
     /** 只补缺口：已 SUCCESS / 在途 WAITING 不覆盖。 */
@@ -191,20 +213,21 @@ public class CipPendingSyncService {
             }
             String phone = iamPhoneClient.findPhone(task.getAssigneeId());
             String kind = StringUtils.hasText(phone) ? "RECEIVE_MISSING" : "NO_PHONE";
-            gaps.add(toGap(kind, task));
+            gaps.add(toGap(kind, task, null));
         }
         List<SysTask> closed = taskRepository
                 .findByDeletedAndTaskTypeNotAndStatusInAndCreatedAtLessThanEqualOrderByCreatedAtAsc(
                         0, SysTask.TYPE_CC,
                         List.of(TaskflowStatus.Task.APPROVED, TaskflowStatus.Task.REJECTED,
-                                TaskflowStatus.Task.CANCELLED),
+                                TaskflowStatus.Task.CANCELLED, TaskflowStatus.Task.EXPIRED),
                         before, pageable);
         for (SysTask task : closed) {
             if (hasSuccess(CipActionTypes.UPDATE, task.getId())) {
                 continue;
             }
-            gaps.add(toGap("UPDATE_MISSING", task));
+            gaps.add(toGap("UPDATE_MISSING", task, null));
         }
+        attachErrors(gaps);
         return gaps.size() > cap ? gaps.subList(0, cap) : gaps;
     }
 
@@ -235,7 +258,10 @@ public class CipPendingSyncService {
         map.put("creationDate", task.getCreatedAt() == null ? CIP_TIME.format(LocalDateTime.now())
                 : CIP_TIME.format(task.getCreatedAt()));
         map.put("state", "0");
-        map.put("url", pendingUrl(task.getId()));
+        map.put("url", pendingUrl(properties.getMisWeb(), task.getId()));
+        if (StringUtils.hasText(properties.getH5Web())) {
+            map.put("h5url", pendingUrl(properties.getH5Web(), task.getId()));
+        }
         return map;
     }
 
@@ -250,12 +276,12 @@ public class CipPendingSyncService {
         return map;
     }
 
-    private String pendingUrl(Long sysTaskId) {
-        String base = properties.getMisWeb();
-        if (base.endsWith("/")) {
-            base = base.substring(0, base.length() - 1);
+    private static String pendingUrl(String base, Long sysTaskId) {
+        String prefix = base == null ? "" : base.trim();
+        if (prefix.endsWith("/")) {
+            prefix = prefix.substring(0, prefix.length() - 1);
         }
-        return base + "/oa/pending?taskId=" + sysTaskId;
+        return prefix + "/oa/pending?taskId=" + sysTaskId;
     }
 
     private boolean hasInFlight(String actionType, Long sysTaskId) {
@@ -319,11 +345,49 @@ public class CipPendingSyncService {
     }
 
     private static boolean isOpen(String status) {
-        return TaskflowStatus.Task.PENDING.equals(status) || TaskflowStatus.Task.APPROVING.equals(status);
+        return TaskflowStatus.Task.isOpen(status);
     }
 
-    private static CipGapVO toGap(String kind, SysTask task) {
+    private void attachErrors(List<CipGapVO> gaps) {
+        if (gaps.isEmpty()) {
+            return;
+        }
+        List<String> refs = gaps.stream().map(CipGapVO::sysTaskId).toList();
+        List<BizExecutionTask> rows =
+                executionTaskRepository.findByBizTypeAndBizRefIdInOrderByUpdatedAtDesc(CipActionTypes.BIZ_TYPE, refs);
+        Map<String, String> latestError = new LinkedHashMap<>();
+        for (var row : rows) {
+            if (row.getBizRefId() == null || latestError.containsKey(row.getBizRefId())) {
+                continue;
+            }
+            if (StringUtils.hasText(row.getErrorMsg())) {
+                latestError.put(row.getBizRefId(), row.getErrorMsg());
+            }
+        }
+        for (int i = 0; i < gaps.size(); i++) {
+            CipGapVO g = gaps.get(i);
+            String err = latestError.get(g.sysTaskId());
+            if (!StringUtils.hasText(err)) {
+                continue;
+            }
+            gaps.set(i, new CipGapVO(g.kind(), g.sysTaskId(), g.status(), g.bizTitle(),
+                    g.assigneeId(), g.assigneeName(), err, g.canPush(), g.blockReason()));
+        }
+    }
+
+    private CipGapVO toGap(String kind, SysTask task, String errorMsg) {
+        boolean open = isOpen(task.getStatus());
+        boolean canPush = false;
+        String block = null;
+        if (!open) {
+            block = "本地已处理，不允许补推送";
+        } else if ("NO_PHONE".equals(kind)) {
+            block = "处理人无手机号，补全后再推";
+        } else {
+            canPush = true;
+        }
         return new CipGapVO(kind, String.valueOf(task.getId()), task.getStatus(),
-                task.getBizTitle(), String.valueOf(task.getAssigneeId()));
+                task.getBizTitle(), String.valueOf(task.getAssigneeId()), task.getAssigneeName(),
+                errorMsg, canPush, block);
     }
 }

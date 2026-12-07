@@ -84,6 +84,7 @@ const baseDetail = {
     {
       id: '1',
       nodeCode: 'start',
+      nodeName: '开始',
       operatorId: '100',
       operatorName: '发起人',
       operation: 'SUBMIT',

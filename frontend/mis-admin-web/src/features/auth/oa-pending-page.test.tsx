@@ -27,6 +27,8 @@ function renderPage(path: string) {
       <Routes>
         <Route path="/oa/pending" element={<OaPendingPage />} />
         <Route path="/task/process-view/:id" element={<div data-testid="process-view" />} />
+        <Route path="/change-password" element={<div data-testid="change-password" />} />
+        <Route path="/portal" element={<div data-testid="portal" />} />
         <Route path="/login" element={<div data-testid="login" />} />
       </Routes>
     </MemoryRouter>,
@@ -68,5 +70,30 @@ describe('OaPendingPage', () => {
     await waitFor(() => expect(loginMock).toHaveBeenCalled());
     expect(bootstrapMock).toHaveBeenCalled();
     expect(await screen.findByTestId('process-view')).toBeTruthy();
+  });
+
+  it('须改密也不进改密页或门户，直接打开审批页', async () => {
+    loginMock.mockResolvedValue({
+      accessToken: 'tok',
+      expiresIn: 1800,
+      app: { id: '1', code: 'system', name: '系统管理' },
+      user: {
+        id: '42',
+        employeeId: '1001',
+        username: 'oa-user',
+        realName: 'OA 用户',
+        avatarUrl: null,
+        deptId: null,
+        deptName: null,
+        roles: [],
+        mustChangePassword: true,
+      },
+      instanceId: '128',
+      taskId: '99',
+    });
+    renderPage('/oa/pending?taskId=99&v5ticket=abc');
+    expect(await screen.findByTestId('process-view')).toBeTruthy();
+    expect(screen.queryByTestId('change-password')).toBeNull();
+    expect(screen.queryByTestId('portal')).toBeNull();
   });
 });

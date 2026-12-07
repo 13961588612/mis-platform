@@ -6,8 +6,12 @@ import com.mis.adminbff.client.model.IamRoleVO;
 import com.mis.adminbff.client.model.IamUserVO;
 import com.mis.adminbff.client.model.RoleDataScopeVO;
 import com.mis.adminbff.config.BffProperties;
+import com.mis.common.core.exception.BusinessException;
+import com.mis.common.core.exception.ResultCode;
 import com.mis.common.core.result.PageResult;
 import com.mis.common.core.result.Result;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.core.ParameterizedTypeReference;
 import org.springframework.stereotype.Component;
@@ -19,6 +23,9 @@ import java.util.Map;
 
 @Component
 public class IamWebClient extends AbstractDownstreamClient {
+
+    private static final Logger log = LoggerFactory.getLogger(IamWebClient.class);
+
 
     private static final ParameterizedTypeReference<Result<PageResult<IamUserVO>>> USER_PAGE =
             new ParameterizedTypeReference<>() {};
@@ -156,11 +163,25 @@ public class IamWebClient extends AbstractDownstreamClient {
      */
     public List<IamUserVO> findNormalUsersByPhone(Long tenantId, String phone) {
         if (tenantId == null || phone == null || phone.isBlank()) {
+            log.info("iam by-phone skip: tenantId={}, phoneBlank={}", tenantId, phone == null || phone.isBlank());
             return List.of();
         }
-        PageResult<IamUserVO> page = pageUsers(
-                tenantId, null, 1, null, null, phone, null, null, 1, 100);
-        return page != null && page.getList() != null ? page.getList() : List.of();
+        log.info("iam by-phone request: tenantId={}, phoneLen={}", tenantId, phone.trim().length());
+        try {
+            PageResult<IamUserVO> page = pageUsers(
+                    tenantId, null, 1, null, null, phone, null, null, 1, 100);
+            List<IamUserVO> list = page != null && page.getList() != null ? page.getList() : List.of();
+            log.info("iam by-phone ok: tenantId={}, matchCount={}", tenantId, list.size());
+            return list;
+        } catch (BusinessException ex) {
+            log.warn("iam by-phone fail: tenantId={}, code={}, msg={}",
+                    tenantId, ex.getCode(), ex.getMessage());
+            throw ex;
+        } catch (Exception ex) {
+            log.warn("iam by-phone unexpected: tenantId={}, type={}, msg={}",
+                    tenantId, ex.getClass().getSimpleName(), ex.getMessage());
+            throw new BusinessException(ResultCode.INTERNAL_ERROR, "查询用户失败: " + ex.getMessage());
+        }
     }
 
     /** 员工绑定预检（D1）：该员工是否已在指定「租户 + APP」内被其他账号绑定。 */

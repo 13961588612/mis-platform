@@ -4,8 +4,12 @@ import com.mis.auth.dto.LoginResponse;
 import com.mis.auth.dto.SessionByUserRequest;
 import com.mis.auth.service.AuthService;
 import com.mis.auth.support.AuthCookieSupport;
+import com.mis.common.core.exception.BusinessException;
+import com.mis.common.core.exception.ResultCode;
 import com.mis.common.core.result.Result;
 import jakarta.servlet.http.HttpServletRequest;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.ResponseEntity;
@@ -20,6 +24,8 @@ import org.springframework.web.bind.annotation.RestController;
 @RestController
 @RequestMapping("/internal/v1/auth")
 public class InternalSessionController {
+
+    private static final Logger log = LoggerFactory.getLogger(InternalSessionController.class);
 
     private final AuthService authService;
     private final AuthCookieSupport cookieSupport;
@@ -39,15 +45,29 @@ public class InternalSessionController {
         String source = request.source() == null || request.source().isBlank()
                 ? "内部签发会话"
                 : request.source().trim();
-        AuthService.LoginResult result = authService.issueSessionByUser(
-                request.userId(),
-                request.appCode(),
-                AuthCookieSupport.clientInfo(httpRequest),
-                source);
-        return ResponseEntity.ok()
-                .header(HttpHeaders.SET_COOKIE,
-                        cookieSupport.refreshCookie(result.appCode(), result.refreshToken(), httpRequest)
-                                .toString())
-                .body(Result.ok(result.response()));
+        log.info("auth session-by-user: userId={}, appCode={}, source={}",
+                request.userId(), request.appCode(), source);
+        try {
+            AuthService.LoginResult result = authService.issueSessionByUser(
+                    request.userId(),
+                    request.appCode(),
+                    AuthCookieSupport.clientInfo(httpRequest),
+                    source);
+            log.info("auth session-by-user ok: userId={}, appCode={}",
+                    request.userId(), request.appCode());
+            return ResponseEntity.ok()
+                    .header(HttpHeaders.SET_COOKIE,
+                            cookieSupport.refreshCookie(result.appCode(), result.refreshToken(), httpRequest)
+                                    .toString())
+                    .body(Result.ok(result.response()));
+        } catch (BusinessException ex) {
+            log.warn("auth session-by-user fail: userId={}, appCode={}, code={}, msg={}",
+                    request.userId(), request.appCode(), ex.getCode(), ex.getMessage());
+            throw ex;
+        } catch (Exception ex) {
+            log.error("auth session-by-user unexpected: userId={}, appCode={}, type={}, msg={}",
+                    request.userId(), request.appCode(), ex.getClass().getSimpleName(), ex.getMessage());
+            throw new BusinessException(ResultCode.INTERNAL_ERROR, "签发会话失败: " + ex.getMessage());
+        }
     }
 }

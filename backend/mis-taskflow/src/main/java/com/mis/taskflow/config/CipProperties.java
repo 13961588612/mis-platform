@@ -17,6 +17,11 @@ public class CipProperties {
     private String oaBaseUrl = "";
     /** 打开页前缀，如 {@code http://10.254.26.34/mis}。 */
     private String misWeb = "";
+    /**
+     * 移动端 H5 打开页前缀。空则 receive 不带 {@code h5url}（仅 PC）。
+     * 可与 {@link #misWeb} 相同。
+     */
+    private String h5Web = "";
     private String restUsername = "";
     private String restPassword = "";
     private int connectTimeoutMs = 5_000;
@@ -55,6 +60,14 @@ public class CipProperties {
 
     public void setMisWeb(String misWeb) {
         this.misWeb = misWeb != null ? misWeb.trim() : "";
+    }
+
+    public String getH5Web() {
+        return h5Web;
+    }
+
+    public void setH5Web(String h5Web) {
+        this.h5Web = h5Web != null ? h5Web.trim() : "";
     }
 
     public String getRestUsername() {
@@ -112,5 +125,28 @@ public class CipProperties {
                 && !misWeb.isBlank()
                 && !restUsername.isBlank()
                 && !restPassword.isBlank();
+    }
+
+    /** 配置缺口原因码（不含密钥明文），供 skip_not_ready 日志。 */
+    public String notReadyReason() {
+        if (!enabled) {
+            return "disabled";
+        }
+        if (registerCode.isBlank()) {
+            return "register_code_blank";
+        }
+        if (oaBaseUrl.isBlank()) {
+            return "oa_base_url_blank";
+        }
+        if (misWeb.isBlank()) {
+            return "mis_web_blank";
+        }
+        if (restUsername.isBlank()) {
+            return "rest_username_blank";
+        }
+        if (restPassword.isBlank()) {
+            return "rest_password_blank";
+        }
+        return "ok";
     }
 }

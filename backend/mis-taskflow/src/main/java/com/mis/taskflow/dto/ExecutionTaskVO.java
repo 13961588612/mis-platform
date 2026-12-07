@@ -16,6 +16,8 @@ public record ExecutionTaskVO(
         LocalDateTime nextRetryAt,
         String errorMsg,
         LocalDateTime createdAt,
-        LocalDateTime updatedAt
+        LocalDateTime updatedAt,
+        String localTaskStatus,
+        Boolean canPushPending
 ) {
 }

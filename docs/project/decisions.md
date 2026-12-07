@@ -103,7 +103,7 @@
 |----|------|
 | **P0 OA** | **CIP 待办穿透**：MIS LOCAL 审批为真相源；待办推到致远标准待办；点击 V5auth 打开 MIS 页；按钮调 MIS；办结 `updatePendingState` |
 | 人员 | 免绑定 + **手机号匹配**；禁止影子账号；禁止 MemberId |
-| 作业 | 监控 + 定时补传 + 单边重传（只 MIS→OA） |
+| 作业 | 监控 + 定时补传 + 人工补推送（只 MIS→OA；本地已办不允许补推待办） |
 | 文档 | [`docs/integration/cip-pending-penetration.md`](../integration/cip-pending-penetration.md) |
 | 废止为 OA P0 | babaiban `/sso` 最大化 Copilot；embed CIP ticket 当 OA 入口；EXTERNAL 在致远引擎内审批 |
 

@@ -57,10 +57,12 @@ logging:
 # 消息附件与正文图片。本地 MinIO 默认与 deploy/docker-compose.dev.yml 一致。
 mis:
   cip:
-    enabled: ${MIS_CIP_ENABLED:false}
-    register-code: ${MIS_CIP_REGISTER_CODE:}
-    oa-base-url: ${MIS_CIP_OA_BASE_URL:}
-    mis-web: ${MIS_CIP_MIS_WEB:}
+    enabled: ${MIS_CIP_ENABLED:true}
+    register-code: ${MIS_CIP_REGISTER_CODE:3010}
+    oa-base-url: ${MIS_CIP_OA_BASE_URL:http://oa.springland.com.cn:81}
+    mis-web: ${MIS_CIP_MIS_WEB:http://10.254.121.94:5174}
+    # 空 = 不推 h5url（仅 PC）。与 mis-web 相同则手机和 PC 进同一打开页。
+    h5-web: ${MIS_CIP_H5_WEB:http://10.254.121.94:5174}
     rest-username: ${MIS_CIP_REST_USER:}
     rest-password: ${MIS_CIP_REST_PASSWORD:}
     connect-timeout-ms: ${MIS_CIP_CONNECT_TIMEOUT_MS:5000}

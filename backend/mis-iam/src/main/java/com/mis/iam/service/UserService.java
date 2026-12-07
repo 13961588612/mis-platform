@@ -3,6 +3,7 @@ package com.mis.iam.service;
 import com.mis.common.core.exception.BusinessException;
 import com.mis.common.core.exception.ResultCode;
 import com.mis.iam.client.OrgEmployeeClient;
+import com.mis.iam.client.OrgEmployeeView;
 import com.mis.iam.config.IamProperties;
 import com.mis.iam.domain.entity.SysRole;
 import com.mis.iam.domain.entity.SysRolePermission;
@@ -27,6 +28,8 @@ import com.mis.iam.dto.UserUpdateRequest;
 import com.mis.iam.dto.UserVO;
 import com.mis.iam.support.IdGenerator;
 import com.mis.iam.support.RbacCacheSupport;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
@@ -42,6 +45,9 @@ import java.util.Set;
 
 @Service
 public class UserService {
+
+    private static final Logger log = LoggerFactory.getLogger(UserService.class);
+
 
     private static final int TYPE_BUILTIN = 1;
 
@@ -151,7 +157,14 @@ public class UserService {
 
     @Transactional(readOnly = true)
     public AuthUserVO getAuthUserById(Long id) {
-        return toAuthVo(requireUser(id));
+        try {
+            AuthUserVO vo = toAuthVo(requireUser(id));
+            log.info("iam auth-by-id: userId={}, status={}", id, vo.status());
+            return vo;
+        } catch (BusinessException ex) {
+            log.warn("iam auth-by-id fail: userId={}, code={}, msg={}", id, ex.getCode(), ex.getMessage());
+            throw ex;
+        }
     }
 
     /**
@@ -578,11 +591,31 @@ public class UserService {
         return user.getEmployeeId();
     }
 
-    /** CIP noneBindingReceiver；无手机号返回 null。 */
+    /**
+     * CIP noneBindingReceiver。优先 {@code sys_user.phone}；
+     * 绑定员工且用户表为空时回退员工手机号（列表页展示走员工，种子 admin 常未回写用户表）。
+     */
     @Transactional(readOnly = true)
     public String getPhone(Long userId) {
-        SysUser user = requireUser(userId);
-        return user.getPhone() == null || user.getPhone().isBlank() ? null : user.getPhone().trim();
+        try {
+            SysUser user = requireUser(userId);
+            String phone = null;
+            if (user.getPhone() != null && !user.getPhone().isBlank()) {
+                phone = user.getPhone().trim();
+            } else if (user.getEmployeeId() != null) {
+                phone = orgEmployeeClient.findEmployee(user.getEmployeeId())
+                        .map(OrgEmployeeView::phone)
+                        .filter(p -> p != null && !p.isBlank())
+                        .map(String::trim)
+                        .orElse(null);
+            }
+            log.info("iam user-phone: userId={}, phonePresent={}", userId, phone != null);
+            return phone;
+        } catch (BusinessException ex) {
+            log.warn("iam user-phone fail: userId={}, code={}, msg={}",
+                    userId, ex.getCode(), ex.getMessage());
+            throw ex;
+        }
     }
 
     private SysUser requireUser(Long id) {

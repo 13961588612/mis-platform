@@ -1,4 +1,5 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import axios from 'axios';
 import type { Assignment } from './types';
 import {
   Check,
@@ -63,6 +64,17 @@ function statusTone(status: unknown): 'success' | 'warning' | 'destructive' | 'i
 function optionLabel(field: AdminField, value: unknown) {
   const hit = field.options?.find((o) => String(o.value) === String(value));
   return hit?.label ?? (value == null || value === '' ? '—' : String(value));
+}
+
+function formSaveErrorMessage(err: unknown): string {
+  if (axios.isAxiosError(err)) {
+    const msg = err.response?.data?.message;
+    if (typeof msg === 'string' && msg.trim()) return msg;
+  }
+  if (err instanceof Error && err.message.trim() && !err.message.startsWith('Request failed')) {
+    return err.message;
+  }
+  return '保存失败';
 }
 
 function detailValue(field: AdminField, value: unknown): string {
@@ -837,12 +849,11 @@ export function AdminListPage({ def, headerExtra }: { def: AdminPageDef; headerE
         showToast('已创建');
       }
       setReloadTick((t) => t + 1);
-    } catch (err) {
-      showToast(err instanceof Error ? err.message : '保存失败');
-    } finally {
-      // 不论成功失败都解除 saving 并关闭表单，消除提交/保存期间界面假死
-      setSaving(false);
       setSheetOpen(false);
+    } catch (err) {
+      showToast(formSaveErrorMessage(err));
+    } finally {
+      setSaving(false);
     }
   };
 

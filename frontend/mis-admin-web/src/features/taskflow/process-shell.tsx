@@ -265,10 +265,10 @@ export function ProcessShell({
         <li key={h.id} className="border-l-2 border-border pl-2 text-[12px]">
           <div className="flex items-center gap-2">
             <span className="font-medium">{h.operation}</span>
-            <span className="text-muted-foreground">{h.nodeCode}</span>
+            <span className="text-muted-foreground">{h.nodeName || h.nodeCode}</span>
           </div>
           <div className="text-[11px] text-muted-foreground">
-            {h.operatorName ?? h.operatorId ?? '系统'} · {h.createdAt?.replace('T', ' ').slice(0, 16)}
+            {h.operatorName || h.operatorId || '系统'} · {h.createdAt?.replace('T', ' ').slice(0, 16)}
           </div>
           {h.comment ? <div className="text-[11px]">{h.comment}</div> : null}
         </li>

@@ -214,7 +214,7 @@ export function DesignerBody({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [definitionId]);
 
-  // 键盘快捷键：Ctrl+Z 撤销 / Ctrl+Shift+Z 重做 / Delete 删除选中节点
+  // 键盘快捷键：Ctrl+Z 撤销 / Ctrl+Shift+Z 重做 / Delete 删除选中节点或连线
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
@@ -225,14 +225,22 @@ export function DesignerBody({
         else undo();
         return;
       }
-      if (!typing && (e.key === 'Delete' || e.key === 'Backspace') && selectedNodeId) {
+      if (typing || (e.key !== 'Delete' && e.key !== 'Backspace')) return;
+      const selectedEdges = edges.filter((edge) => edge.selected);
+      if (selectedEdges.length > 0) {
+        e.preventDefault();
+        const ids = new Set(selectedEdges.map((edge) => edge.id));
+        setEdges((prev) => prev.filter((edge) => !ids.has(edge.id)));
+        return;
+      }
+      if (selectedNodeId) {
         e.preventDefault();
         handleDeleteNode(selectedNodeId);
       }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [undo, redo, selectedNodeId, handleDeleteNode]);
+  }, [undo, redo, selectedNodeId, handleDeleteNode, edges, setEdges]);
 
   const handleAutoLayout = useCallback(() => {
     setNodes((prev) => applyDagreLayout(prev, edges));
@@ -440,7 +448,7 @@ export function DesignerBody({
         />
       </div>
       <div className="mt-1.5 text-[11px] text-muted-foreground">
-        节点 {nodes.length} · 连线 {edges.length} · {WF_NODE_TYPES ? '支持拖拽 / 连线 / 自动布局' : ''}
+        节点 {nodes.length} · 连线 {edges.length} · 选中连线后按 Delete 删除 · {WF_NODE_TYPES ? '支持拖拽 / 连线 / 自动布局' : ''}
       </div>
     </div>
   );

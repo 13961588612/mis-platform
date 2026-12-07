@@ -77,8 +77,13 @@ public class IamUserClient {
     }
 
     public AuthUserPayload findById(Long userId) {
-        return getAuthUser(uriBuilder -> uriBuilder.path("/internal/v1/users/{id}/auth").build(userId),
+        log.info("iam findById request: userId={}", userId);
+        AuthUserPayload payload = getAuthUser(
+                uriBuilder -> uriBuilder.path("/internal/v1/users/{id}/auth").build(userId),
                 "/internal/v1/users/{id}/auth");
+        log.info("iam findById result: userId={}, found={}, active={}",
+                userId, payload != null, payload != null && payload.isActive());
+        return payload;
     }
 
     /** 触发 IAM 聚合 permissions 并写入 Redis（ADR-009）。 */

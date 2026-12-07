@@ -4,10 +4,12 @@ import com.mis.common.core.exception.BusinessException;
 import com.mis.common.core.exception.ResultCode;
 import com.mis.common.core.result.PageResult;
 import com.mis.taskflow.domain.entity.BizExecutionTask;
-import com.mis.taskflow.domain.entity.WfInstance;
+import com.mis.taskflow.domain.entity.SysTask;
 import com.mis.taskflow.domain.repository.BizExecutionTaskRepository;
+import com.mis.taskflow.domain.repository.SysTaskRepository;
 import com.mis.taskflow.domain.repository.WfInstanceRepository;
 import com.mis.taskflow.dto.ExecutionTaskVO;
+import com.mis.taskflow.support.CipActionTypes;
 import com.mis.taskflow.support.IdGenerator;
 import com.mis.taskflow.support.TaskflowStatus;
 import org.slf4j.Logger;
@@ -15,11 +17,12 @@ import org.slf4j.LoggerFactory;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 
 /**
  * 本地任务消息表（Outbox）+ 后置执行闭环（P6）。
@@ -47,15 +50,18 @@ public class ExecutionTaskService {
 
     private final BizExecutionTaskRepository taskRepository;
     private final WfInstanceRepository instanceRepository;
+    private final SysTaskRepository sysTaskRepository;
     private final DistributedLockService lockService;
     private final ExecutionTaskStore executionTaskStore;
 
     public ExecutionTaskService(BizExecutionTaskRepository taskRepository,
                                 WfInstanceRepository instanceRepository,
+                                SysTaskRepository sysTaskRepository,
                                 DistributedLockService lockService,
                                 ExecutionTaskStore executionTaskStore) {
         this.taskRepository = taskRepository;
         this.instanceRepository = instanceRepository;
+        this.sysTaskRepository = sysTaskRepository;
         this.lockService = lockService;
         this.executionTaskStore = executionTaskStore;
     }
@@ -106,28 +112,43 @@ public class ExecutionTaskService {
         if (task == null || !isRunnable(task)) {
             return false;
         }
-        String lockType = task.getBizType() == null ? "EXEC_TASK" : task.getBizType();
-        String lockId = task.getBizRefId() == null ? String.valueOf(task.getId()) : task.getBizRefId();
-
+        String[] lock = lockCoordinates(task);
         try {
             DistributedLockService.LockOutcome outcome =
-                    lockService.executeWithLock(lockType, lockId, () -> executionTaskStore.perform(task));
+                    lockService.executeWithLock(lock[0], lock[1], () -> executionTaskStore.perform(task));
             if (outcome == DistributedLockService.LockOutcome.TIMEOUT) {
                 log.warn("执行锁等待超时，task={}", taskId);
                 return false;
             }
+            if (outcome == DistributedLockService.LockOutcome.ALREADY_SUCCESS) {
+                executionTaskStore.markSucceeded(task);
+                if (CipActionTypes.isCip(task.getActionType())) {
+                    log.info("cip_pending_skip_already_done action={} bizRefId={} execId={}",
+                            task.getActionType(), task.getBizRefId(), taskId);
+                }
+                return false;
+            }
             return outcome == DistributedLockService.LockOutcome.EXECUTED;
         } catch (Exception e) {
-            log.error("后置任务执行失败 task={}", taskId, e);
+            if (CipActionTypes.isCip(task.getActionType())) {
+                log.error("cip_pending_fail execute action={} bizRefId={} execId={} type={} msg={}",
+                        task.getActionType(), task.getBizRefId(), taskId,
+                        e.getClass().getSimpleName(), e.getMessage());
+            } else {
+                log.error("后置任务执行失败 task={}", taskId, e);
+            }
             executionTaskStore.markFailure(task, e);
             return false;
         }
     }
 
-    /** 人工手动重试。 */
+    /** 人工手动重试。CIP 补推 receive 时若本地已办则拒绝。 */
     @Transactional
     public void manualRetry(Long taskId, Long tenantId) {
         BizExecutionTask task = requireTask(taskId, tenantId);
+        if (CipActionTypes.RECEIVE.equals(task.getActionType()) && !localOpen(parseSysTaskId(task.getBizRefId()))) {
+            throw new BusinessException(ResultCode.VALIDATION_ERROR, "本地已处理，不允许补推送");
+        }
         task.setTxStatus(TaskflowStatus.Execution.WAITING);
         task.setNextRetryAt(null);
         task.setUpdatedAt(LocalDateTime.now());
@@ -162,8 +183,9 @@ public class ExecutionTaskService {
         var pageable = PageRequest.of(Math.max(page - 1, 0), Math.min(Math.max(size, 1), 200));
         Page<BizExecutionTask> p = taskRepository.findForMonitor(
                 blankToNull(status), blankToNull(actionType), blankToNull(bizType), pageable);
+        Map<Long, SysTask> localTasks = loadLocalTasks(p.getContent());
         return PageResult.of(page, pageable.getPageSize(), p.getTotalElements(),
-                p.getContent().stream().map(this::toVo).toList());
+                p.getContent().stream().map(t -> toVo(t, localTasks.get(parseSysTaskId(t.getBizRefId())))).toList());
     }
 
     public PageResult<ExecutionTaskVO> monitor(Long tenantId, String status, String actionType, int page, int size) {
@@ -176,14 +198,61 @@ public class ExecutionTaskService {
 
     @Transactional(readOnly = true)
     public ExecutionTaskVO taskDetail(Long taskId, Long tenantId) {
-        return toVo(requireTask(taskId, tenantId));
+        BizExecutionTask t = requireTask(taskId, tenantId);
+        SysTask local = null;
+        Long sysTaskId = parseSysTaskId(t.getBizRefId());
+        if (sysTaskId != null && CipActionTypes.BIZ_TYPE.equals(t.getBizType())) {
+            local = sysTaskRepository.findById(sysTaskId).orElse(null);
+        }
+        return toVo(t, local);
     }
 
-    private ExecutionTaskVO toVo(BizExecutionTask t) {
+    private Map<Long, SysTask> loadLocalTasks(List<BizExecutionTask> rows) {
+        List<Long> ids = rows.stream()
+                .filter(t -> CipActionTypes.BIZ_TYPE.equals(t.getBizType()))
+                .map(t -> parseSysTaskId(t.getBizRefId()))
+                .filter(id -> id != null)
+                .distinct()
+                .toList();
+        if (ids.isEmpty()) {
+            return Map.of();
+        }
+        Map<Long, SysTask> map = new HashMap<>();
+        for (SysTask task : sysTaskRepository.findAllById(ids)) {
+            map.put(task.getId(), task);
+        }
+        return map;
+    }
+
+    private ExecutionTaskVO toVo(BizExecutionTask t, SysTask local) {
+        String localStatus = local == null ? null : local.getStatus();
+        Boolean canPush = CipActionTypes.RECEIVE.equals(t.getActionType())
+                && TaskflowStatus.Task.isOpen(localStatus);
         return new ExecutionTaskVO(
                 String.valueOf(t.getId()), nullableId(t.getSourceInstanceId()), t.getActionType(),
                 t.getBizType(), t.getBizRefId(), t.getTxStatus(), t.getRetryCount(),
-                t.getNextRetryAt(), t.getErrorMsg(), t.getCreatedAt(), t.getUpdatedAt());
+                t.getNextRetryAt(), t.getErrorMsg(), t.getCreatedAt(), t.getUpdatedAt(),
+                localStatus, canPush);
+    }
+
+    private boolean localOpen(Long sysTaskId) {
+        if (sysTaskId == null) {
+            return false;
+        }
+        return sysTaskRepository.findById(sysTaskId)
+                .map(t -> TaskflowStatus.Task.isOpen(t.getStatus()))
+                .orElse(false);
+    }
+
+    private static Long parseSysTaskId(String bizRefId) {
+        if (bizRefId == null || bizRefId.isBlank()) {
+            return null;
+        }
+        try {
+            return Long.parseLong(bizRefId.trim());
+        } catch (NumberFormatException ex) {
+            return null;
+        }
     }
 
     private static String nullableId(Long id) {
@@ -197,6 +266,22 @@ public class ExecutionTaskService {
             throw new BusinessException(ResultCode.FORBIDDEN, "无权访问该执行任务");
         }
         return task;
+    }
+
+    /**
+     * CIP receive/update 共用 {@code biz_type=CIP + biz_ref=taskId} 时，
+     * 首次 receive 成功会把锁钉成 SUCCESS，后续 update 被当成已执行、永远打不到 OA。
+     * CIP 锁按动作拆开：{@code CIP_PENDING_RECEIVE|UPDATE + taskId}。
+     */
+    static String[] lockCoordinates(BizExecutionTask task) {
+        String lockType = task.getBizType() == null || task.getBizType().isBlank()
+                ? "EXEC_TASK" : task.getBizType();
+        String lockId = task.getBizRefId() == null || task.getBizRefId().isBlank()
+                ? String.valueOf(task.getId()) : task.getBizRefId();
+        if (CipActionTypes.isCip(task.getActionType())) {
+            lockType = task.getActionType();
+        }
+        return new String[] { lockType, lockId };
     }
 
     private static boolean isRunnable(BizExecutionTask task) {

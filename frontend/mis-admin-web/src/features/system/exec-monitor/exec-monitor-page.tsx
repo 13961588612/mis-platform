@@ -11,6 +11,7 @@ import {
   type CipGap,
   type ExecutionTask,
 } from '@/lib/api/exec-monitor';
+import { toast } from 'sonner';
 import { cn } from '@/lib/utils';
 
 const STATUS_TABS = [
@@ -32,10 +33,26 @@ const STATUS_STYLE: Record<string, { text: string; cls: string }> = {
   MANUAL_FIX: { text: '需人工处理', cls: 'bg-destructive/10 text-destructive' },
 };
 
+const GAP_KIND: Record<string, string> = {
+  NO_PHONE: '缺手机号',
+  RECEIVE_MISSING: '应推未达',
+  UPDATE_MISSING: '本地已处理',
+};
+
+const LOCAL_STATUS: Record<string, string> = {
+  PENDING: '待审批',
+  APPROVING: '审批中',
+  APPROVED: '已同意',
+  REJECTED: '已驳回',
+  CANCELLED: '已撤销',
+  EXPIRED: '已过期',
+};
+
 /**
  * 系统管理 · 执行监控中心（P6）。
  *
  * <p>展示「审批通过后执行业务」的闭环状态；失败任务可手动重试或强制归档。
+ * CIP 页展示 OA 待办异常，补推送仅允许本地尚未处理的待办。
  */
 export function ExecMonitorPage() {
   // 单租户阶段固定 tenantId=1；网关身份透传后改为从登录态取。
@@ -67,7 +84,7 @@ export function ExecMonitorPage() {
       setItems(result.list);
       setTotal(result.total);
       if (cipOnly) {
-        setGaps(await fetchCipGaps(20));
+        setGaps(await fetchCipGaps(50));
       } else {
         setGaps([]);
       }
@@ -109,22 +126,28 @@ export function ExecMonitorPage() {
   async function onBackfill() {
     setActing('backfill');
     try {
-      await backfillCip();
+      const n = await backfillCip();
+      toast.success(n > 0 ? `已入队补传 ${n} 条，请看下方失败原因` : '没有可补传的缺口');
       await load();
     } catch (e) {
-      setError(e instanceof Error ? e.message : '补传失败');
+      const msg = e instanceof Error ? e.message : '补传失败';
+      toast.error(msg);
+      setError(msg);
     } finally {
       setActing(null);
     }
   }
 
-  async function onRetransmit(sysTaskId: string) {
+  async function onPush(sysTaskId: string) {
     setActing(sysTaskId);
     try {
       await retransmitCip(sysTaskId, tenantId);
+      toast.success('已提交补推送');
       await load();
     } catch (e) {
-      setError(e instanceof Error ? e.message : '重传失败');
+      const msg = e instanceof Error ? e.message : '补推送失败';
+      toast.error(msg);
+      setError(msg);
     } finally {
       setActing(null);
     }
@@ -134,7 +157,7 @@ export function ExecMonitorPage() {
 
   return (
     <div className="flex h-full flex-col gap-4">
-      <PageHeader title="执行监控" description="审批通过后执行业务的闭环状态、CIP 待办同步与人工兜底" />
+      <PageHeader title="执行监控" description="审批通过后执行业务的闭环状态、OA 待办异常与人工兜底" />
 
       <div className="flex flex-wrap items-center gap-2">
         {STATUS_TABS.map((tab) => (
@@ -166,7 +189,7 @@ export function ExecMonitorPage() {
             cipOnly ? 'bg-primary font-medium text-primary-foreground' : 'bg-muted/40 text-muted-foreground hover:bg-muted',
           )}
         >
-          CIP 待办
+          OA 待办异常
         </button>
         {cipOnly ? (
           <Button size="sm" variant="outline" disabled={acting === 'backfill'} onClick={() => void onBackfill()}>
@@ -175,28 +198,53 @@ export function ExecMonitorPage() {
         ) : null}
       </div>
 
-      {cipOnly && gaps.length > 0 ? (
+      {cipOnly ? (
         <div className="rounded-md border bg-card px-4 py-3 text-sm">
-          <p className="mb-2 font-medium">对账缺口 {gaps.length} 条（应推未达 / 应办未回写 / 缺手机号）</p>
-          <ul className="space-y-1 text-[12px] text-muted-foreground">
-            {gaps.map((g) => (
-              <li key={`${g.kind}-${g.sysTaskId}`} className="flex items-center justify-between gap-2">
-                <span className="truncate">
-                  {g.kind} · {g.sysTaskId} · {g.bizTitle ?? '-'}
-                </span>
-                {g.kind !== 'NO_PHONE' ? (
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    disabled={acting === g.sysTaskId}
-                    onClick={() => void onRetransmit(g.sysTaskId)}
-                  >
-                    单边重传
-                  </Button>
-                ) : null}
-              </li>
-            ))}
-          </ul>
+          <p className="mb-1 font-medium">OA 处理异常 {gaps.length} 条</p>
+          <p className="mb-2 text-[12px] text-muted-foreground">
+            可补推送到 OA 待办栏目；本地已同意/驳回/撤销/过期的不允许补推。
+          </p>
+          {gaps.length === 0 ? (
+            <p className="text-[12px] text-muted-foreground">暂无异常</p>
+          ) : (
+            <ul className="space-y-3">
+              {gaps.map((g) => (
+                <li key={`${g.kind}-${g.sysTaskId}`} className="space-y-1">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <p className="truncate text-[13px]">
+                        {GAP_KIND[g.kind] ?? g.kind} · {g.bizTitle ?? '-'}
+                      </p>
+                      <p className="mt-0.5 truncate text-[12px] text-muted-foreground">
+                        待办 {g.sysTaskId} · 本地{LOCAL_STATUS[g.status] ?? g.status}
+                        {g.assigneeName ? ` · ${g.assigneeName}` : ''}
+                      </p>
+                      {!g.canPush && g.blockReason ? (
+                        <p className="mt-0.5 text-[12px] text-muted-foreground">{g.blockReason}</p>
+                      ) : null}
+                    </div>
+                    {g.canPush ? (
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        disabled={acting === g.sysTaskId}
+                        onClick={() => void onPush(g.sysTaskId)}
+                      >
+                        补推送
+                      </Button>
+                    ) : (
+                      <span className="shrink-0 pt-1 text-[11px] text-muted-foreground">不可补推</span>
+                    )}
+                  </div>
+                  {g.errorMsg ? (
+                    <p className="break-all rounded bg-destructive/10 px-2 py-1 text-[13px] text-destructive">
+                      {g.errorMsg}
+                    </p>
+                  ) : null}
+                </li>
+              ))}
+            </ul>
+          )}
         </div>
       ) : null}
 
@@ -212,6 +260,7 @@ export function ExecMonitorPage() {
             {items.map((item) => {
               const st = STATUS_STYLE[item.txStatus] ?? STATUS_STYLE.WAITING;
               const needFix = item.txStatus === 'FAILED' || item.txStatus === 'MANUAL_FIX';
+              const receiveClosed = item.actionType === 'CIP_PENDING_RECEIVE' && item.canPushPending === false;
               return (
                 <li key={item.id} className="flex items-start gap-4 px-4 py-3">
                   <div className="min-w-0 flex-1">
@@ -222,37 +271,48 @@ export function ExecMonitorPage() {
                         <span className="shrink-0 text-[10px] text-muted-foreground">已重试 {item.retryCount} 次</span>
                       ) : null}
                     </div>
-                    <div className="mt-1 flex items-center gap-2 text-[11px] text-muted-foreground">
+                    <div className="mt-1 flex flex-wrap items-center gap-2 text-[11px] text-muted-foreground">
                       <span>{item.bizType ?? '-'} / {item.bizRefId ?? '-'}</span>
                       <span>·</span>
                       <span>{item.updatedAt?.replace('T', ' ').slice(0, 16)}</span>
+                      {item.localTaskStatus ? (
+                        <>
+                          <span>·</span>
+                          <span>本地{LOCAL_STATUS[item.localTaskStatus] ?? item.localTaskStatus}</span>
+                        </>
+                      ) : null}
                     </div>
                     {item.errorMsg ? (
-                      <p className="mt-1 truncate text-[11px] text-destructive" title={item.errorMsg}>
+                      <p className="mt-1 break-all rounded bg-destructive/10 px-2 py-1 text-[13px] text-destructive">
                         {item.errorMsg}
                       </p>
                     ) : null}
+                    {receiveClosed ? (
+                      <p className="mt-1 text-[11px] text-muted-foreground">本地已处理，不允许补推送</p>
+                    ) : null}
                   </div>
-                  {needFix ? (
-                    <div className="flex shrink-0 items-center gap-2">
+                  <div className="flex shrink-0 items-center gap-2">
+                    {needFix && !receiveClosed ? (
                       <Button size="sm" variant="outline" disabled={acting === item.id} onClick={() => void onRetry(item)}>
                         手动重试
                       </Button>
+                    ) : null}
+                    {needFix ? (
                       <Button size="sm" disabled={acting === item.id} onClick={() => void onForceArchive(item)}>
                         {isCipAction(item.actionType) ? '放弃推 OA' : '强制归档'}
                       </Button>
-                      {isCipAction(item.actionType) && item.bizRefId ? (
-                        <Button
-                          size="sm"
-                          variant="outline"
-                          disabled={acting === item.bizRefId}
-                          onClick={() => void onRetransmit(item.bizRefId as string)}
-                        >
-                          单边重传
-                        </Button>
-                      ) : null}
-                    </div>
-                  ) : null}
+                    ) : null}
+                    {item.canPushPending && item.bizRefId ? (
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        disabled={acting === item.bizRefId}
+                        onClick={() => void onPush(item.bizRefId as string)}
+                      >
+                        补推送
+                      </Button>
+                    ) : null}
+                  </div>
                 </li>
               );
             })}

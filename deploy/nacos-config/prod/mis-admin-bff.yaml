@@ -13,6 +13,18 @@ mis:
       private-key-path: /usr/local/app/keys/private.pem
       access-token-ttl-seconds: 1800
 
+  # CIP pending handshake: fill REST user/password in Nacos console (do not commit)
+  embed:
+    ticket-hosts:
+      seeyon-a8:
+        provider: seeyon
+        auth-mode: handshake
+        base-url: http://oa.springland.com.cn:81
+        rest-username: ""
+        rest-password: ""
+        connect-timeout-ms: 5000
+        read-timeout-ms: 10000
+
   bff:
     # discovery=true → Nacos lb://; base-url = same-host fallback if discovery misses
     iam-discovery-enabled: true

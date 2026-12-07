@@ -168,7 +168,7 @@ sys_menu（UI 树）                    sys_menu_api              sys_api
 
 `POST /api/v1/embed/identity/exchange`、`/ticket-exchange`、`/ticket-login`、`POST /api/v1/oa/pending/login` **不登记 sys_api**：无 MIS JWT，BFF `excludePathPatterns` + Gateway 白名单。ticket-login / oa pending login 签发管理台会话（Refresh Cookie）。
 
-CIP 待办监控（V193，菜单 **95009** `taskflow:exec:manage`）：`GET /api/v1/exec-monitor/cip/gaps`（95150）、`POST /api/v1/exec-monitor/cip/backfill`（95151）、`POST /api/v1/exec-monitor/cip/retransmit/{sysTaskId}`（95152）。
+CIP 待办监控（V193，菜单 **95009** `taskflow:exec:manage`）：`GET /api/v1/exec-monitor/cip/gaps`（95150，OA 异常含 `canPush`/`blockReason`）、`POST /api/v1/exec-monitor/cip/backfill`（95151）、`POST /api/v1/exec-monitor/cip/retransmit/{sysTaskId}`（95152，仅本地未办可补推送）。
 
 > **V186：** `GET|PUT|DELETE /api/v1/menus/{id}` 的 path 收窄为 `{id:[0-9]+}`，避免 `{id}` 误匹配 `router`/`permissions`/`tree`。注册表在 authOnly 与需权限规则同时命中时以权限为准，误匹配会导致无菜单管理权的用户侧栏全空。
 

@@ -34,12 +34,19 @@ public class IamPhoneClient {
                     .retrieve()
                     .body(new ParameterizedTypeReference<>() {});
             if (result == null || result.getCode() != 0) {
+                log.warn("iam_phone fail userId={} code={} msg={}",
+                        userId,
+                        result == null ? null : result.getCode(),
+                        result == null ? "no_response" : result.getMessage());
                 return null;
             }
             String phone = result.getData();
-            return phone == null || phone.isBlank() ? null : phone.trim();
+            boolean present = phone != null && !phone.isBlank();
+            log.info("iam_phone ok userId={} phonePresent={}", userId, present);
+            return present ? phone.trim() : null;
         } catch (Exception ex) {
-            log.warn("cip_pending_skip_no_phone iam_phone_failed userId={} msg={}", userId, ex.getMessage());
+            log.warn("cip_pending_skip_no_phone iam_phone_failed userId={} type={} msg={}",
+                    userId, ex.getClass().getSimpleName(), ex.getMessage());
             return null;
         }
     }

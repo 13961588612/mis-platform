@@ -43,4 +43,7 @@ public interface BizExecutionTaskRepository extends JpaRepository<BizExecutionTa
 
     boolean existsByBizTypeAndActionTypeAndBizRefIdAndTxStatusIn(
             String bizType, String actionType, String bizRefId, java.util.Collection<String> txStatus);
+
+    List<BizExecutionTask> findByBizTypeAndBizRefIdInOrderByUpdatedAtDesc(
+            String bizType, java.util.Collection<String> bizRefIds);
 }

@@ -140,6 +140,20 @@ public abstract class AbstractDownstreamClient {
                 "下游调用失败: HTTP " + status);
     }
 
+    /** 带下游服务名与接口路径，便于日志和页面定位。 */
+    protected BusinessException downstreamFailure(WebClientResponseException ex, String downstream, String api) {
+        BusinessException base = downstreamFailure(ex);
+        String where = (downstream == null || downstream.isBlank() ? "downstream" : downstream.trim())
+                + (api == null || api.isBlank() ? "" : " " + api.trim());
+        String message = base.getMessage() == null ? "" : base.getMessage();
+        if (message.contains("（HTTP ")) {
+            message = message.replace("（HTTP ", "（" + where + " HTTP ");
+        } else {
+            message = message + "（" + where + "）";
+        }
+        return new BusinessException(base.getCode(), message);
+    }
+
     /** 拉取非 Result 包装的原始字节（如图片代理）。 */
     protected byte[] blockBytes(Mono<byte[]> mono) {
         try {

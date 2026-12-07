@@ -5,6 +5,10 @@ public record CipGapVO(
         String sysTaskId,
         String status,
         String bizTitle,
-        String assigneeId
+        String assigneeId,
+        String assigneeName,
+        String errorMsg,
+        boolean canPush,
+        String blockReason
 ) {
 }

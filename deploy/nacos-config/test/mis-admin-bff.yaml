@@ -4,6 +4,17 @@ server:
   port: 8081
 
 mis:
+  # CIP pending handshake (fill REST user/password in Nacos console, do not commit secrets)
+  embed:
+    ticket-hosts:
+      seeyon-a8:
+        provider: seeyon
+        auth-mode: handshake
+        base-url: http://oa.springland.com.cn:81
+        rest-username: ""
+        rest-password: ""
+        connect-timeout-ms: 5000
+        read-timeout-ms: 10000
   bff:
     iam-discovery-enabled: true
     iam-service-id: mis-iam

@@ -17,6 +17,11 @@ public final class TaskflowStatus {
         public static final String EXPIRED = "EXPIRED";
         public static final String CANCELLED = "CANCELLED";
 
+        /** 仍待本地审批，允许补推 OA 待办。 */
+        public static boolean isOpen(String status) {
+            return PENDING.equals(status) || APPROVING.equals(status);
+        }
+
         private Task() {
         }
     }

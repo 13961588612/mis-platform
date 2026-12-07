@@ -3,12 +3,16 @@ package com.mis.adminbff.support.embed.seeyon;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.mis.adminbff.config.EmbedIdentityProperties.TicketHostConfig;
 import com.mis.adminbff.support.AgentOpsErrorCodes;
+import com.mis.adminbff.support.embed.seeyon.SeeyonTicketClient.HandshakeResult;
+import com.mis.adminbff.support.embed.seeyon.SeeyonTicketClient.MemberPhone;
 import com.mis.adminbff.support.embed.ticket.ExternalTicketIdentity;
 import com.mis.common.core.exception.BusinessException;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.springframework.http.HttpHeaders;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -58,5 +62,46 @@ class SeeyonTicketClientBabaibanTest {
         assertTrue(c.isConfigured());
         c.setAuthMode("handshake");
         assertTrue(!c.isConfigured());
+    }
+
+    @Test
+    @DisplayName("握手正文与头 LoginName 不同时用正文当登录名")
+    void handshakePrefersBodyLogin() {
+        HttpHeaders headers = new HttpHeaders();
+        headers.add("LoginName", "100012");
+        headers.add("MemberId", "-123456");
+        headers.add("MemberName", "张三");
+        HandshakeResult parsed = client.parseHandshakeIdentity(headers, "zhangsan");
+        assertEquals("zhangsan", parsed.loginName());
+        assertEquals("body", parsed.loginSource());
+        assertEquals("100012", parsed.headerLogin());
+        assertEquals("-123456", parsed.memberId());
+    }
+
+    @Test
+    @DisplayName("无正文时仍用头 LoginName")
+    void handshakeFallsBackToHeader() {
+        HttpHeaders headers = new HttpHeaders();
+        headers.add("LoginName", "100012");
+        HandshakeResult parsed = client.parseHandshakeIdentity(headers, "<html>ok</html>");
+        assertEquals("100012", parsed.loginName());
+        assertEquals("header", parsed.loginSource());
+    }
+
+    @Test
+    @DisplayName("orgMember data 包装与 properties.telnumber")
+    void parseOrgMemberNestedPhone() throws Exception {
+        MemberPhone member = client.parseOrgMemberBody(
+                "{\"data\":{\"id\":\"1\",\"name\":\"张三\",\"properties\":{\"telnumber\":\"13800138000\"}}}");
+        assertEquals("13800138000", member.telNumber());
+        assertEquals("张三", member.name());
+    }
+
+    @Test
+    @DisplayName("orgMember 空对象无手机号")
+    void parseOrgMemberEmpty() throws Exception {
+        MemberPhone member = client.parseOrgMemberBody("{}");
+        assertNull(member.telNumber());
+        assertNull(member.name());
     }
 }

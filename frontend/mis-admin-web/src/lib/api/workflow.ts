@@ -122,6 +122,8 @@ export interface WfTask {
 export interface WfHistory {
   id: string;
   nodeCode: string;
+  /** 定义节点名称；后端详情回填，缺省时前端回退 nodeCode。 */
+  nodeName?: string | null;
   operatorId: string | null;
   operatorName: string | null;
   operation: string;

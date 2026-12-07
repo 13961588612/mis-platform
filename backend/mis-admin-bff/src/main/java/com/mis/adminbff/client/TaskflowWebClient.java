@@ -18,8 +18,11 @@ import com.mis.adminbff.client.model.TaskVO;
 import com.mis.adminbff.client.model.WfDefinitionDTO;
 import com.mis.adminbff.client.model.WfInstanceVO;
 import com.mis.adminbff.config.BffProperties;
+import com.mis.common.core.exception.BusinessException;
 import com.mis.common.core.result.PageResult;
 import com.mis.common.core.result.Result;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.core.ParameterizedTypeReference;
 import org.springframework.http.MediaType;
@@ -39,6 +42,8 @@ import java.util.function.Function;
  */
 @Component
 public class TaskflowWebClient extends AbstractDownstreamClient {
+
+    private static final Logger log = LoggerFactory.getLogger(TaskflowWebClient.class);
 
     private static final ParameterizedTypeReference<Result<Map<String, Object>>> MAP =
             new ParameterizedTypeReference<>() {};
@@ -439,9 +444,22 @@ public class TaskflowWebClient extends AbstractDownstreamClient {
     public TaskVO getTask(Long id, Long tenantId) {
         Map<String, Object> q = new LinkedHashMap<>();
         q.put("tenantId", tenantId);
-        return block(client().get()
-                .uri(uriOf("/internal/v1/tasks/{id}", pathVars("id", id), q))
-                .retrieve().bodyToMono(TASK_ONE));
+        log.info("taskflow get-task request: taskId={}, tenantId={}", id, tenantId);
+        try {
+            TaskVO task = block(client().get()
+                    .uri(uriOf("/internal/v1/tasks/{id}", pathVars("id", id), q))
+                    .retrieve().bodyToMono(TASK_ONE));
+            log.info("taskflow get-task ok: taskId={}, found={}", id, task != null);
+            return task;
+        } catch (BusinessException ex) {
+            log.warn("taskflow get-task fail: taskId={}, tenantId={}, code={}, msg={}",
+                    id, tenantId, ex.getCode(), ex.getMessage());
+            throw ex;
+        } catch (Exception ex) {
+            log.warn("taskflow get-task unexpected: taskId={}, tenantId={}, type={}, msg={}",
+                    id, tenantId, ex.getClass().getSimpleName(), ex.getMessage());
+            throw ex;
+        }
     }
 
     /** 抄送我的：透传 {@code GET /internal/v1/tasks/cc}。 */

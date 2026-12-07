@@ -38,12 +38,21 @@ public class OaPendingService {
         String instanceId = null;
         try {
             Long id = Long.valueOf(request.taskId().trim());
+            log.info("oa pending-login load-task: taskId={}, tenantId={}", id, mapped.tenantId());
             TaskVO task = taskflowWebClient.getTask(id, mapped.tenantId());
             instanceId = parseWfInstanceId(task == null ? null : task.metadata());
+            log.info("oa pending-login load-task ok: taskId={}, hasTask={}, instanceId={}",
+                    id, task != null, instanceId);
+        } catch (BusinessException ex) {
+            log.warn("oa pending-login load-task fail: taskId={}, code={}, msg={}",
+                    request.taskId(), ex.getCode(), ex.getMessage());
+            throw ex;
         } catch (Exception ex) {
-            log.warn("oa pending resolve instance failed taskId={} msg={}", request.taskId(), ex.getMessage());
+            log.warn("oa pending-login load-task unexpected: taskId={}, type={}, msg={}",
+                    request.taskId(), ex.getClass().getSimpleName(), ex.getMessage());
         }
         if (!StringUtils.hasText(instanceId)) {
+            log.warn("oa pending-login no-instance: taskId={}", request.taskId());
             throw new BusinessException(ResultCode.NOT_FOUND, "待办不存在或未关联流程");
         }
         OaPendingLoginResponse body = OaPendingLoginResponse.of(

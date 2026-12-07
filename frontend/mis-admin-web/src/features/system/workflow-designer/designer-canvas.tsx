@@ -144,7 +144,9 @@ function CanvasInner({
           e.dataTransfer.dropEffect = 'move';
         }}
         onNodeClick={(_, node) => onSelectNode(node.id)}
+        onEdgeClick={() => onSelectNode(null)}
         onPaneClick={() => onSelectNode(null)}
+        deleteKeyCode={['Backspace', 'Delete']}
         fitView
         minZoom={0.2}
         maxZoom={2}

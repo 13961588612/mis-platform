@@ -34,9 +34,9 @@ import java.util.concurrent.atomic.AtomicReference;
  *
  * <p>{@code auth-mode=handshake}（{@code mis.embed.ticket-hosts}，embed CIP ticket）：
  * <ol>
- *   <li>GET {@code /seeyon/thirdpartyController.do?ticket=} → 响应头 LoginName / MemberId</li>
+ *   <li>GET {@code /seeyon/thirdpartyController.do?ticket=} → 正文登录名（优先）/ 头 LoginName、MemberId</li>
  *   <li>POST {@code /seeyon/rest/token} → REST token</li>
- *   <li>GET {@code /seeyon/rest/orgMember?loginName=} → telNumber</li>
+ *   <li>GET {@code /seeyon/rest/orgMember/{memberId}}，失败再 {@code ?loginName=} → telNumber</li>
  * </ol>
  *
  * <p>日志只记 ticket 指纹、耗时、HTTP 状态与关键头是否存在；不落 ticket 明文、REST 密码、手机号明文。
@@ -72,7 +72,8 @@ public class SeeyonTicketClient {
 
         HandshakeResult handshake = handshake(hostId, ticket, fp, config);
         String restToken = obtainRestToken(hostId, fp, config);
-        MemberPhone member = fetchMemberPhone(hostId, fp, handshake.loginName(), restToken, config);
+        MemberPhone member = fetchMemberPhone(
+                hostId, fp, handshake.loginName(), handshake.memberId(), restToken, config);
 
         String externalUserId = !isBlank(handshake.loginName())
                 ? handshake.loginName()
@@ -206,30 +207,43 @@ public class SeeyonTicketClient {
                 throw upstream(hostId, fp, "handshake_empty");
             }
 
-            HttpHeaders headers = entity.getHeaders();
-            String loginName = firstHeader(headers, "LoginName", "loginName", "loginname");
-            String memberId = firstHeader(headers, "MemberId", "memberId", "memberid");
-            String memberName = firstHeader(headers, "MemberName", "memberName", "membername");
-
-            log.info("seeyon handshake response: hostId={}, ticketFp={}, httpStatus={}, "
-                            + "hasLoginName={}, hasMemberId={}, hasMemberName={}, headerNames={}, elapsedMs={}",
+            String contentType = entity.getHeaders().getFirst(HttpHeaders.CONTENT_TYPE);
+            String rawBody = entity.getBody();
+            log.info("seeyon handshake meta: hostId={}, ticketFp={}, httpStatus={}, contentType={}, bodyLen={}",
                     hostId, fp, entity.getStatusCode().value(),
-                    !isBlank(loginName), !isBlank(memberId), !isBlank(memberName),
-                    headers.keySet(), System.currentTimeMillis() - t0);
+                    contentType == null ? "" : contentType,
+                    rawBody == null ? 0 : rawBody.length());
+            log.debug("seeyon handshake raw dump: hostId={}, ticketFp={}, httpStatus={}, headers={}, body={}",
+                    hostId, fp, entity.getStatusCode().value(),
+                    dumpHeaders(entity.getHeaders()),
+                    dumpBody(rawBody));
 
-            if (isBlank(loginName) && isBlank(memberId)) {
-                log.warn("seeyon handshake missing identity headers: hostId={}, ticketFp={}", hostId, fp);
+            HandshakeResult parsed = parseHandshakeIdentity(entity.getHeaders(), entity.getBody());
+            log.info("seeyon handshake response: hostId={}, ticketFp={}, httpStatus={}, "
+                            + "loginSource={}, headerLogin={}, bodyLogin={}, memberId={}, "
+                            + "hasMemberName={}, headerNames={}, elapsedMs={}",
+                    hostId, fp, entity.getStatusCode().value(),
+                    parsed.loginSource(),
+                    maskLogin(parsed.headerLogin()),
+                    maskLogin(parsed.bodyLogin()),
+                    maskLogin(parsed.memberId()),
+                    !isBlank(parsed.memberName()),
+                    entity.getHeaders().keySet(), System.currentTimeMillis() - t0);
+
+            if (isBlank(parsed.loginName()) && isBlank(parsed.memberId())) {
+                log.warn("seeyon handshake missing identity: hostId={}, ticketFp={}", hostId, fp);
                 throw new BusinessException(AgentOpsErrorCodes.EMBED_TICKET_INVALID, "外部 ticket 无效");
             }
-            return new HandshakeResult(
-                    blankToNull(loginName),
-                    blankToNull(memberId),
-                    blankToNull(memberName));
+            return parsed;
         } catch (BusinessException ex) {
             throw ex;
         } catch (WebClientResponseException ex) {
             log.warn("seeyon handshake http error: hostId={}, ticketFp={}, status={}, elapsedMs={}",
                     hostId, fp, ex.getStatusCode().value(), System.currentTimeMillis() - t0);
+            log.debug("seeyon handshake http error dump: hostId={}, ticketFp={}, status={}, headers={}, body={}",
+                    hostId, fp, ex.getStatusCode().value(),
+                    dumpHeaders(ex.getHeaders()),
+                    dumpBody(ex.getResponseBodyAsString()));
             throw new BusinessException(AgentOpsErrorCodes.EMBED_TICKET_INVALID, "外部 ticket 无效");
         } catch (WebClientRequestException | IllegalStateException ex) {
             log.warn("seeyon handshake upstream error: hostId={}, ticketFp={}, type={}, msg={}, elapsedMs={}",
@@ -306,16 +320,47 @@ public class SeeyonTicketClient {
     }
 
     private MemberPhone fetchMemberPhone(
-            String hostId, String fp, String loginName, String restToken, TicketHostConfig config) {
-        if (isBlank(loginName)) {
-            log.warn("seeyon orgMember skipped: hostId={}, ticketFp={}, reason=no_login_name", hostId, fp);
+            String hostId, String fp, String loginName, String memberId,
+            String restToken, TicketHostConfig config) {
+        if (isBlank(loginName) && isBlank(memberId)) {
+            log.warn("seeyon orgMember skipped: hostId={}, ticketFp={}, reason=no_identity", hostId, fp);
             throw new BusinessException(AgentOpsErrorCodes.EMBED_TICKET_INVALID, "外部 ticket 无效");
         }
-        String url = trimSlash(config.getBaseUrl()) + "/seeyon/rest/orgMember?loginName="
-                + encodeQuery(loginName);
+        // 头 LoginName 在部分现场是人员编码，不是协同登录名；优先按 MemberId 取人。
+        if (!isBlank(memberId)) {
+            MemberPhone byId = getOrgMember(hostId, fp, restToken, config,
+                    "/seeyon/rest/orgMember/" + encodePath(memberId), "memberId");
+            if (byId != null && !isBlank(byId.telNumber())) {
+                return byId;
+            }
+        }
+        if (!isBlank(loginName)) {
+            MemberPhone byQuery = getOrgMember(hostId, fp, restToken, config,
+                    "/seeyon/rest/orgMember?loginName=" + encodeQuery(loginName), "loginNameQuery");
+            if (byQuery != null && !isBlank(byQuery.telNumber())) {
+                return byQuery;
+            }
+            MemberPhone byPath = getOrgMember(hostId, fp, restToken, config,
+                    "/seeyon/rest/orgMember/" + encodePath(loginName), "loginNamePath");
+            if (byPath != null && !isBlank(byPath.telNumber())) {
+                return byPath;
+            }
+            if (byQuery != null) {
+                return byQuery;
+            }
+            if (byPath != null) {
+                return byPath;
+            }
+        }
+        return new MemberPhone(null, null);
+    }
+
+    private MemberPhone getOrgMember(
+            String hostId, String fp, String restToken, TicketHostConfig config,
+            String pathAndQuery, String lookup) {
+        String url = trimSlash(config.getBaseUrl()) + pathAndQuery;
         long t0 = System.currentTimeMillis();
-        log.info("seeyon orgMember request: hostId={}, ticketFp={}, loginName={}",
-                hostId, fp, maskLogin(loginName));
+        log.info("seeyon orgMember request: hostId={}, ticketFp={}, lookup={}", hostId, fp, lookup);
         try {
             WebClient client = buildClient(config);
             String raw = client.get()
@@ -325,39 +370,64 @@ public class SeeyonTicketClient {
                     .retrieve()
                     .bodyToMono(String.class)
                     .block(Duration.ofMillis(config.getReadTimeoutMs() + 1_000L));
-
-            JsonNode root = objectMapper.readTree(raw == null ? "{}" : raw);
-            // 部分版本包一层 data
-            JsonNode node = root.has("telNumber") ? root
-                    : (root.has("data") ? root.get("data") : root);
-            String tel = text(node, "telNumber");
-            String name = text(node, "name");
-            log.info("seeyon orgMember response: hostId={}, ticketFp={}, loginName={}, "
-                            + "hasTelNumber={}, hasName={}, elapsedMs={}",
-                    hostId, fp, maskLogin(loginName), !isBlank(tel), !isBlank(name),
-                    System.currentTimeMillis() - t0);
-            return new MemberPhone(blankToNull(tel), blankToNull(name));
-        } catch (BusinessException ex) {
-            throw ex;
+            MemberPhone member = parseOrgMemberBody(raw);
+            log.info("seeyon orgMember response: hostId={}, ticketFp={}, lookup={}, "
+                            + "hasTelNumber={}, hasName={}, fieldNames={}, elapsedMs={}",
+                    hostId, fp, lookup, !isBlank(member.telNumber()), !isBlank(member.name()),
+                    member.fieldNames(), System.currentTimeMillis() - t0);
+            return member;
         } catch (WebClientResponseException ex) {
             if (ex.getStatusCode().value() == 401) {
                 cachedToken.set(null);
-                log.warn("seeyon orgMember 401 (token stale): hostId={}, ticketFp={}, elapsedMs={}",
-                        hostId, fp, System.currentTimeMillis() - t0);
-            } else {
-                log.warn("seeyon orgMember http error: hostId={}, ticketFp={}, status={}, elapsedMs={}",
-                        hostId, fp, ex.getStatusCode().value(), System.currentTimeMillis() - t0);
+                log.warn("seeyon orgMember 401 (token stale): hostId={}, ticketFp={}, lookup={}, elapsedMs={}",
+                        hostId, fp, lookup, System.currentTimeMillis() - t0);
+                throw upstream(hostId, fp, "org_member_http");
             }
-            throw upstream(hostId, fp, "org_member_http");
+            log.warn("seeyon orgMember http error: hostId={}, ticketFp={}, lookup={}, status={}, elapsedMs={}",
+                    hostId, fp, lookup, ex.getStatusCode().value(), System.currentTimeMillis() - t0);
+            return new MemberPhone(null, null, "");
         } catch (WebClientRequestException | IllegalStateException ex) {
-            log.warn("seeyon orgMember upstream error: hostId={}, ticketFp={}, type={}, msg={}, elapsedMs={}",
-                    hostId, fp, ex.getClass().getSimpleName(), safeMsg(ex), System.currentTimeMillis() - t0);
+            log.warn("seeyon orgMember upstream error: hostId={}, ticketFp={}, lookup={}, type={}, msg={}, elapsedMs={}",
+                    hostId, fp, lookup, ex.getClass().getSimpleName(), safeMsg(ex),
+                    System.currentTimeMillis() - t0);
             throw upstream(hostId, fp, "org_member_upstream");
         } catch (Exception ex) {
-            log.warn("seeyon orgMember unexpected: hostId={}, ticketFp={}, type={}, msg={}, elapsedMs={}",
-                    hostId, fp, ex.getClass().getSimpleName(), safeMsg(ex), System.currentTimeMillis() - t0);
+            log.warn("seeyon orgMember unexpected: hostId={}, ticketFp={}, lookup={}, type={}, msg={}, elapsedMs={}",
+                    hostId, fp, lookup, ex.getClass().getSimpleName(), safeMsg(ex),
+                    System.currentTimeMillis() - t0);
             throw upstream(hostId, fp, "org_member_unexpected");
         }
+    }
+
+    HandshakeResult parseHandshakeIdentity(HttpHeaders headers, String body) {
+        String headerLogin = firstHeader(headers, "LoginName", "loginName", "loginname");
+        String memberId = firstHeader(headers, "MemberId", "memberId", "memberid");
+        String memberName = firstHeader(headers, "MemberName", "memberName", "membername");
+        String bodyLogin = plainLogin(body);
+        String loginName;
+        String source;
+        if (!isBlank(bodyLogin)) {
+            loginName = bodyLogin;
+            source = bodyLogin.equals(headerLogin) ? "header_and_body" : "body";
+        } else {
+            loginName = headerLogin;
+            source = "header";
+        }
+        return new HandshakeResult(
+                blankToNull(loginName),
+                blankToNull(memberId),
+                blankToNull(memberName),
+                source,
+                blankToNull(headerLogin),
+                blankToNull(bodyLogin));
+    }
+
+    MemberPhone parseOrgMemberBody(String raw) throws Exception {
+        JsonNode root = objectMapper.readTree(raw == null || raw.isBlank() ? "{}" : raw);
+        JsonNode node = unwrapMember(root);
+        String tel = firstPhone(node);
+        String name = firstText(node, "name", "memberName");
+        return new MemberPhone(blankToNull(tel), blankToNull(name), fieldNames(node));
     }
 
     private WebClient buildClient(TicketHostConfig config) {
@@ -404,8 +474,129 @@ public class SeeyonTicketClient {
         return v == null || v.isBlank() ? null : v.trim();
     }
 
+    private static String dumpHeaders(HttpHeaders headers) {
+        if (headers == null || headers.isEmpty()) {
+            return "{}";
+        }
+        StringBuilder sb = new StringBuilder("{");
+        headers.forEach((name, values) -> {
+            if (sb.length() > 1) {
+                sb.append("; ");
+            }
+            sb.append(name).append('=');
+            if (values == null || values.isEmpty()) {
+                sb.append("");
+                return;
+            }
+            String joined = String.join(",", values);
+            sb.append(redactTicket(joined));
+        });
+        sb.append('}');
+        return sb.toString();
+    }
+
+    private static String dumpBody(String body) {
+        if (body == null) {
+            return "<null>";
+        }
+        return redactTicket(body);
+    }
+
+    private static String redactTicket(String raw) {
+        if (raw == null || raw.isEmpty()) {
+            return "";
+        }
+        return raw.replaceAll("(?i)(ticket|tokenId|BABAIBAN_TOKEN)=[^&\\s;]+", "$1=***");
+    }
+
     private static String encodeQuery(String value) {
         return java.net.URLEncoder.encode(value, java.nio.charset.StandardCharsets.UTF_8);
+    }
+
+    private static String encodePath(String value) {
+        return UriUtils.encodePathSegment(value, java.nio.charset.StandardCharsets.UTF_8);
+    }
+
+    static String plainLogin(String body) {
+        if (body == null) {
+            return null;
+        }
+        String t = body.trim();
+        if (t.isEmpty() || t.length() > 80) {
+            return null;
+        }
+        String lower = t.toLowerCase();
+        if (lower.startsWith("<") || lower.startsWith("{") || lower.startsWith("[")
+                || lower.contains("html") || t.contains("\n") || t.contains("\r") || t.contains(" ")) {
+            return null;
+        }
+        return t;
+    }
+
+    private static JsonNode unwrapMember(JsonNode root) {
+        if (root == null || root.isNull() || root.isMissingNode()) {
+            return root;
+        }
+        if (looksLikeMember(root)) {
+            return root;
+        }
+        if (root.has("data")) {
+            JsonNode data = root.get("data");
+            if (data != null && data.isArray() && data.size() > 0) {
+                return unwrapMember(data.get(0));
+            }
+            if (data != null && data.isObject()) {
+                return unwrapMember(data);
+            }
+        }
+        if (root.isArray() && root.size() > 0) {
+            return unwrapMember(root.get(0));
+        }
+        return root;
+    }
+
+    private static boolean looksLikeMember(JsonNode node) {
+        return node != null && node.isObject()
+                && (node.has("telNumber") || node.has("telnumber") || node.has("loginName")
+                || node.has("name") || node.has("id") || node.has("code"));
+    }
+
+    private static String firstPhone(JsonNode node) {
+        String tel = firstText(node, "telNumber", "telnumber");
+        if (!isBlank(tel)) {
+            return tel;
+        }
+        if (node != null && node.has("properties") && node.get("properties").isObject()) {
+            return firstText(node.get("properties"), "telnumber", "telNumber");
+        }
+        return null;
+    }
+
+    private static String firstText(JsonNode node, String... fields) {
+        if (node == null || fields == null) {
+            return null;
+        }
+        for (String field : fields) {
+            String v = text(node, field);
+            if (!isBlank(v)) {
+                return v;
+            }
+        }
+        return null;
+    }
+
+    private static String fieldNames(JsonNode node) {
+        if (node == null || !node.isObject()) {
+            return "";
+        }
+        StringBuilder sb = new StringBuilder();
+        node.fieldNames().forEachRemaining(name -> {
+            if (sb.length() > 0) {
+                sb.append(',');
+            }
+            sb.append(name);
+        });
+        return sb.toString();
     }
 
     private static String trimSlash(String base) {
@@ -463,10 +654,19 @@ public class SeeyonTicketClient {
         return null;
     }
 
-    private record HandshakeResult(String loginName, String memberId, String memberName) {
+    record HandshakeResult(
+            String loginName,
+            String memberId,
+            String memberName,
+            String loginSource,
+            String headerLogin,
+            String bodyLogin) {
     }
 
-    private record MemberPhone(String telNumber, String name) {
+    record MemberPhone(String telNumber, String name, String fieldNames) {
+        MemberPhone(String telNumber, String name) {
+            this(telNumber, name, "");
+        }
     }
 
     private record CachedRestToken(String hostId, String baseUrl, String token, long expiresAtMs) {

@@ -38,10 +38,7 @@ export function OaPendingPage() {
         const data = await loginOaPending({ taskId, ticket, hostId });
         setSession(data);
         await bootstrapSession();
-        if (data.user.mustChangePassword) {
-          navigate('/change-password', { replace: true });
-          return;
-        }
+        // CIP 待办打开是办单，不拦截首登改密（账号密码 / OA SSO 进门户仍走改密页）。
         navigate(`/task/process-view/${data.instanceId}`, { replace: true });
       } catch (err) {
         const e = err as OaPendingLoginError;

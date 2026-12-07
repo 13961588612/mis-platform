@@ -20,6 +20,8 @@ export interface ExecutionTask {
   errorMsg: string | null;
   createdAt: string;
   updatedAt: string;
+  localTaskStatus?: string | null;
+  canPushPending?: boolean | null;
 }
 
 export interface CipGap {
@@ -28,6 +30,10 @@ export interface CipGap {
   status: string;
   bizTitle: string | null;
   assigneeId: string;
+  assigneeName?: string | null;
+  errorMsg?: string | null;
+  canPush: boolean;
+  blockReason?: string | null;
 }
 
 export async function fetchExecTasks(

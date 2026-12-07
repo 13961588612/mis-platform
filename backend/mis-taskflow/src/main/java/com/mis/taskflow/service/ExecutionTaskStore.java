@@ -4,11 +4,15 @@ import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.mis.taskflow.client.CipPendingClient;
 import com.mis.taskflow.domain.entity.BizExecutionTask;
+import com.mis.taskflow.domain.entity.SysTask;
 import com.mis.taskflow.domain.entity.WfInstance;
 import com.mis.taskflow.domain.repository.BizExecutionTaskRepository;
+import com.mis.taskflow.domain.repository.SysTaskRepository;
 import com.mis.taskflow.domain.repository.WfInstanceRepository;
 import com.mis.taskflow.support.CipActionTypes;
 import com.mis.taskflow.support.TaskflowStatus;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
@@ -26,21 +30,26 @@ import java.util.Optional;
 @Component
 public class ExecutionTaskStore {
 
+    private static final Logger log = LoggerFactory.getLogger(ExecutionTaskStore.class);
+
     /** 最大自动重试次数，超过则升级人工。 */
     private static final int MAX_RETRY = 5;
 
     private final BizExecutionTaskRepository taskRepository;
     private final WfInstanceRepository instanceRepository;
+    private final SysTaskRepository sysTaskRepository;
     private final CipPendingClient cipPendingClient;
     private final ObjectMapper objectMapper;
 
     public ExecutionTaskStore(
             BizExecutionTaskRepository taskRepository,
             WfInstanceRepository instanceRepository,
+            SysTaskRepository sysTaskRepository,
             CipPendingClient cipPendingClient,
             ObjectMapper objectMapper) {
         this.taskRepository = taskRepository;
         this.instanceRepository = instanceRepository;
+        this.sysTaskRepository = sysTaskRepository;
         this.cipPendingClient = cipPendingClient;
         this.objectMapper = objectMapper;
     }
@@ -64,6 +73,15 @@ public class ExecutionTaskStore {
                 }
             }
         }
+        markSucceeded(task);
+    }
+
+    /** 锁已 SUCCESS（他实例或同动作已执行）：只收口 Outbox，不再调 OA。 */
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public void markSucceeded(BizExecutionTask task) {
+        if (TaskflowStatus.Execution.SUCCESS.equals(task.getTxStatus())) {
+            return;
+        }
         task.setTxStatus(TaskflowStatus.Execution.SUCCESS);
         task.setErrorMsg(null);
         task.setUpdatedAt(LocalDateTime.now());
@@ -71,18 +89,41 @@ public class ExecutionTaskStore {
     }
 
     private void dispatchCip(BizExecutionTask task) {
+        log.info("cip_pending_dispatch action={} bizRefId={} execId={}",
+                task.getActionType(), task.getBizRefId(), task.getId());
         Map<String, Object> payload;
         try {
             payload = objectMapper.readValue(
                     task.getPayload() == null || task.getPayload().isBlank() ? "{}" : task.getPayload(),
                     new TypeReference<>() {});
         } catch (Exception ex) {
+            log.warn("cip_pending_fail payload_parse bizRefId={} execId={}",
+                    task.getBizRefId(), task.getId());
             throw new IllegalStateException("CIP payload 无法解析");
         }
         if (CipActionTypes.RECEIVE.equals(task.getActionType())) {
+            if (!localOpen(task.getBizRefId())) {
+                log.info("cip_pending_skip_local_closed taskId={}", task.getBizRefId());
+                return;
+            }
             cipPendingClient.receive(payload);
         } else {
             cipPendingClient.updateState(payload);
+        }
+    }
+
+    private boolean localOpen(String bizRefId) {
+        if (bizRefId == null || bizRefId.isBlank()) {
+            return false;
+        }
+        try {
+            Long id = Long.parseLong(bizRefId.trim());
+            return sysTaskRepository.findById(id)
+                    .map(SysTask::getStatus)
+                    .map(TaskflowStatus.Task::isOpen)
+                    .orElse(false);
+        } catch (NumberFormatException ex) {
+            return false;
         }
     }
 
@@ -94,6 +135,12 @@ public class ExecutionTaskStore {
         task.setRetryCount(retry);
         task.setErrorMsg(truncate(e.getMessage(), 2000));
         task.setUpdatedAt(LocalDateTime.now());
+        if (CipActionTypes.isCip(task.getActionType())) {
+            log.warn("cip_pending_fail store action={} bizRefId={} execId={} retry={} txStatus={} msg={}",
+                    task.getActionType(), task.getBizRefId(), task.getId(), retry,
+                    retry >= MAX_RETRY ? TaskflowStatus.PostProcess.MANUAL_FIX : TaskflowStatus.Execution.FAILED,
+                    truncate(e.getMessage(), 300));
+        }
         if (retry >= MAX_RETRY) {
             task.setTxStatus(TaskflowStatus.PostProcess.MANUAL_FIX);
             task.setNextRetryAt(null);

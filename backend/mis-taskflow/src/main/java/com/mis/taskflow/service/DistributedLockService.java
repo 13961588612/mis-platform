@@ -87,8 +87,11 @@ public class DistributedLockService {
         return LockOutcome.TIMEOUT;
     }
 
-    /** INSERT 抢锁；主键冲突返回 false。 */
+    /** INSERT 抢锁；已有行或主键冲突返回 false（先查再插，避免 SUCCESS 锁刷 Hibernate 主键冲突 ERROR）。 */
     public boolean tryAcquire(String bizType, String bizId, String operator) {
+        if (lockStore.find(bizType, bizId).isPresent()) {
+            return false;
+        }
         return lockStore.insertLock(bizType, bizId, operator);
     }
 
