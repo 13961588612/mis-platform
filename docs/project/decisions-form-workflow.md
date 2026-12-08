@@ -55,9 +55,9 @@
 | 写入口 | **一律在表单注册**（创建/编辑） |
 | 流程侧 | 仅 **反查 / 查看关联表单**（DTO `supportedFormCodes` 为投影）；编排保存不改关联 |
 | 发起校验 | 启动本地流程时：表单须 **ENABLED** 且 **LOCAL 绑定到该定义** |
-| 运行时加载 | 实例上的 `started_form_code` 决定加载哪个表单组件 |
+| 运行时加载 | 实例上的 `started_form_code` 决定加载哪个表单组件（壳内 `SHELL`）；远程见下行 |
 | 自动填单（V173） | `form_definition.ai_agent_id` + `ai_skill_id` **成对可空**。填单页「辅助录入」仅在：可编辑 + 成对已配 + 用户有 `ai:skill:{skill_id}:run`。Skill 输出 JSON 键 = 前端 `fields[].key`。不走通用 extract / 旧 BFF `user-fill`。约定 Agent = **`mis-extract`**（Worker，填单页直连；**不**进 Copilot `worker_ids`）。技能绑在该 Agent 的 `enabled-skills.yaml`（默认 `form-assist`）。 |
-| 远程子应用表单（V191） | 纯表单（`NONE`）允许无壳 React loader 的 `formCode`（如 `SPM_COUPON_CLOSE_CLEANUP`）。填单页 `GET /api/v1/form-definitions/code/{code}` 读 Agent/Skill。闭店退券须先 MCP `listShops` 得到唯一门店，再 `shopClearCouponInfo` 填明细；辅助面板始终展示返回 JSON，不自动保存。 |
+| 远程子应用表单（V191 → **ADR-023**） | **废止「远程仅 NONE」**。远程（`ui_host=REMOTE`）允许 **NONE 与 LOCAL**；**只读查看页为硬条件**（无流程回看与有流程审批共用同一只读契约）。审批/回看主 UI = 壳 `ProcessShell` 表单区嵌挂 `@micro-zoe/micro-app` 打开 `remote_view_path`，**不用** Schema/`ReadOnlyForm` 作主渲染。`form_data` 快照仍存（审计/兜底）。嵌挂鉴权对齐 imap。试点：新建 SPM demo 单。V191 闭店退券等既有 NONE + 辅助填单能力保留，P1 补齐只读页。全文：[ADR-023](../adr/ADR-023-remote-form-microapp-workflow.md) |
 
 ---
 
@@ -137,4 +137,5 @@
 | 流程设计器 | `docs/architecture/msg-log-workflow/04-flow-designer-design.md` |
 | 后端 | `backend/mis-taskflow/` |
 | 前端设计器 / 外壳 | `frontend/mis-admin-web/src/features/system/workflow-designer/`、`features/taskflow/` |
+| 远程表单 × LOCAL / 只读嵌挂 | [ADR-023](../adr/ADR-023-remote-form-microapp-workflow.md) |
 | 全局索引 | [decisions.md](decisions.md) §5.3 |

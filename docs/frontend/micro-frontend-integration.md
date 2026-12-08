@@ -227,6 +227,22 @@ interface ShellProps {          // 基座下发给子应用
 
 ---
 
+## 5.1 远程表单只读页与 LOCAL 嵌挂（ADR-023）
+
+整页子系统之外，**业务表单**也可由 micro-app 承载。产品决策（2026-12-08）：
+
+| 项 | 约定 |
+|----|------|
+| 只读页 | 远程表单**必选**交付物（含不上流程的 NONE）；提交后回看与 LOCAL 审批共用 |
+| 审批嵌挂 | 壳 `ProcessShell` 表单区用 **`@micro-zoe/micro-app`** 打开 `form_definition.remote_view_path` |
+| 主渲染 | **不用**壳内 Schema/`ReadOnlyForm` 作远程审批主 UI（附件/明细等须保真） |
+| 快照 | `form_data` 仍存，作审计与嵌挂失败兜底 |
+| 绑定 | 远程允许 NONE 与 LOCAL；试点新建 SPM demo 单 |
+
+决策全文：[ADR-023](../adr/ADR-023-remote-form-microapp-workflow.md)；表单纪要补丁见 [decisions-form-workflow.md](../project/decisions-form-workflow.md) §3。
+
+---
+
 ## 6. 与现有文档关系
 
 - `architecture-blueprint.md` §9 — 微前端触发条件与演进方式（本文为其细化）

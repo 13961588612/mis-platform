@@ -47,6 +47,17 @@
    - **领导端**: 查看 `wf_instance.started_form_code` -> 渲染只读预览态 + `ApprovalActionBar`
 3. **视觉追踪**: 通过 `wf_history` 数据动态生成流程节点图 (`@xyflow/react`)
 
+### Phase 4b: 远程 micro-app 表单（ADR-023）
+
+若表单 UI 落在独立仓 / micro-app（如 SPM），**不要**只做壳内 `FormSheet`：
+
+1. **最低交付**：列表 + 编辑 + **只读页**（NONE 回看与 LOCAL 审批共用只读契约）
+2. **注册**：`form_definition` 标记远程（`owner_app` + `remote_view_path`）；允许 NONE 或 LOCAL
+3. **LOCAL**：子应用发起；壳 `ProcessShell` 用 `@micro-zoe/micro-app` 嵌挂只读页；`form_data` 快照仍存
+4. **禁止**指望壳 `ReadOnlyForm` 保真渲染附件/明细表（已否决为远程主方案）
+
+决策与分期见 [ADR-023](../../adr/ADR-023-remote-form-microapp-workflow.md)。
+
 ---
 
 ## 三、 推荐目录结构

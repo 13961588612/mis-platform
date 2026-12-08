@@ -32,6 +32,7 @@
 | 外部 iframe 嵌入 Copilot | [embed-copilot](integration/embed-copilot.md) · [A2UI 架构 D12/D14](ai-fusion/a2ui/01-architecture.md) · demo `frontend/mis-admin-web/public/embed-host-demo.html` |
 | **致远 OA 待办穿透（本期 P0）** | **[cip-pending-penetration](integration/cip-pending-penetration.md)**（CIP 推送到标准待办 + V5auth 打开 MIS 页） |
 | 本地表单对接外部工作流（致远引擎内审批） | 本期 **不作 OA P0**。[规划 19](architecture/msg-log-workflow/19-external-workflow-integration-plan.md) · [ADR-022](adr/ADR-022-external-workflow-binding.md) |
+| 远程 micro-app 表单 × LOCAL / 只读嵌挂 | **已拍板、待实现**。[ADR-023](adr/ADR-023-remote-form-microapp-workflow.md) · [表单·流程纪要](project/decisions-form-workflow.md) §3 |
 
 ---
 
@@ -78,7 +79,7 @@ docs/
 │   ├── sprint-plan.md                 # 📝 Sprint 计划
 │   ├── modules-guide.md               # 📝 各项目/模块详细说明
 │   └── conventions.md                 # 📝 编码规范
-└── adr/                               # 架构决策记录（ADR-001 … ADR-015）
+└── adr/                               # 架构决策记录（ADR-001 … ADR-023）
     └── README.md
 
 ```

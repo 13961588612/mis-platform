@@ -28,6 +28,7 @@
 | 17 | [18-final-delivery.md](./18-final-delivery.md) | 后续交付补充 | ✅ |
 | 18 | [19-external-workflow-integration-plan.md](./19-external-workflow-integration-plan.md) | **本地表单对接外部工作流（致远等）规划** | 📝 规划定稿 |
 | — | [ADR-022](../../adr/ADR-022-external-workflow-binding.md) | 外部工作流绑定决策（运行时 / 蓝图分离） | 提议中 |
+| — | [ADR-023](../../adr/ADR-023-remote-form-microapp-workflow.md) | 远程 micro-app 表单：只读页硬条件与 LOCAL 嵌挂 | 已采纳（待实现） |
 
 > # ✅ 实施完成（2026-10-09）
 >

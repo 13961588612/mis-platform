@@ -83,7 +83,7 @@
 **全文纪要**：[decisions-portal-todo-message.md](decisions-portal-todo-message.md)  
 **PRD / 设计**：`docs/prd/portal-restructure-prd.md`、`docs/design/portal-restructure-design.md`、`docs/design/portal-matters-aggregation-design.md`
 
-## 5.3 表单 · 流程 / 工作流（2026-10-14）
+## 5.3 表单 · 流程 / 工作流（2026-10-14；远程表单 2026-12-08 补丁）
 
 | 项 | 决策 |
 |----|------|
@@ -93,9 +93,11 @@
 | 表单分类 | **`form_category` + `category_id` 软引用**（V133）；旧 `parent_id`/`kind` 停写不 DROP |
 | 前端 | **ProcessShell** 管审批动作；表单只渲数据；设计器 **@xyflow/react** |
 | 驳回 | 终止实例（非退回发起人）；实时推送不以 WebSocket 为准 |
+| 远程 micro-app 表单 | **只读页硬条件**（NONE/LOCAL 共用）；LOCAL 审批在壳内 **micro-app 嵌挂**远程只读页；否决 Schema 主渲染；快照仍存；试点 SPM demo。[ADR-023](../adr/ADR-023-remote-form-microapp-workflow.md) |
 
 **全文纪要**：[decisions-form-workflow.md](decisions-form-workflow.md)  
-**权威上游**：`docs/architecture/msg-log-workflow/12-complete-design.md`、`docs/design/form-category-split-design.md`
+**权威上游**：`docs/architecture/msg-log-workflow/12-complete-design.md`、`docs/design/form-category-split-design.md`  
+**远程表单 ADR**：[ADR-023](../adr/ADR-023-remote-form-microapp-workflow.md)
 
 ## 5.4 致远 OA 对接（2026-12-03 修订）
 
