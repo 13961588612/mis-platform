@@ -55,6 +55,14 @@ public enum DbDialect {
                     + " WHERE t." + qT + " > ? OR (t." + qT + " = ? AND t." + qP + " > ?)"
                     + " ORDER BY t." + qT + ", t." + qP;
         }
+
+        @Override
+        public String wrapOrder(String sql, String timeField, String pkField) {
+            String qT = quote(timeField);
+            String qP = quote(pkField);
+            return "SELECT * FROM ( " + sql + " ) t"
+                    + " ORDER BY t." + qT + ", t." + qP;
+        }
     };
 
     /** 时钟探针 SQL（源库当前时间，clock_skew 用）。 */
@@ -83,6 +91,23 @@ public enum DbDialect {
         String qP = quote(pkField);
         return "SELECT * FROM ( " + sql + " ) AS t"
                 + " WHERE t." + qT + " > ? OR (t." + qT + " = ? AND t." + qP + " > ?)"
+                + " ORDER BY t." + qT + ", t." + qP;
+    }
+
+    /**
+     * 首屏排序包装：与 wrapKeyset <b>同一排序口径</b>（time_field, pk_field）。
+     * <p>首屏若不排序，源库返回顺序与后续键集页的 (time, pk) 顺序不一致，
+     * 会造成「排序键介于两者之间」的行在两侧都被漏掉（分页跳行）。
+     * 故首屏也用外层子查询 + ORDER BY，只是不加键集过滤条件。</p>
+     *
+     * @param sql       原窗口 SQL（已绑定 :p_start/:p_end → ?）
+     * @param timeField 键集时间列（ds.time_field）
+     * @param pkField   键集第二列（keyset_pk_field）
+     */
+    public String wrapOrder(String sql, String timeField, String pkField) {
+        String qT = quote(timeField);
+        String qP = quote(pkField);
+        return "SELECT * FROM ( " + sql + " ) AS t"
                 + " ORDER BY t." + qT + ", t." + qP;
     }
 

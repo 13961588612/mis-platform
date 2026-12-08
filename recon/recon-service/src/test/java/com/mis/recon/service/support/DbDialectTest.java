@@ -54,6 +54,16 @@ class DbDialectTest {
     }
 
     @Test
+    void firstPageOrderedSameAsKeyset() {
+        // 首屏与键集页必须同一排序口径，否则「排序键介于两者之间」的行会被漏掉
+        String sql = "SELECT * FROM t WHERE ts >= ?";
+        assertEquals("SELECT * FROM ( " + sql + " ) AS t ORDER BY t.`ts`, t.`id`",
+                DbDialect.mysql.wrapOrder(sql, "ts", "id"));
+        assertEquals("SELECT * FROM ( " + sql + " ) t ORDER BY t.ts, t.id",
+                DbDialect.oracle.wrapOrder(sql, "ts", "id"));
+    }
+
+    @Test
     void fromUnsupportedThrows() {
         assertThrows(IllegalArgumentException.class, () -> DbDialect.from("sqlserver"));
     }

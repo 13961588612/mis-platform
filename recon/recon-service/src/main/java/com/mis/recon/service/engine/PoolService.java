@@ -10,6 +10,7 @@ import org.springframework.stereotype.Service;
 
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -133,5 +134,65 @@ public class PoolService {
             }
         }
         return true;
+    }
+
+    /**
+     * 补齐池内单边差异的<b>缺失侧</b>台账行（按匹配键值反查）。
+     * <p>背景：单边差异只在“存在的那一侧”有锚点，缺失侧的行早已被增量消费过（序号在游标之前），
+     * 不会再进入数据集；不补齐就会每轮都判成单边、永远配不平。</p>
+     * <p>反查口径：用缺失侧 ds 的匹配键模板生成 JSONB SQL 表达式，值取差异的 match_key_display，
+     * 命中则并入本轮数据集并把 poolDetailId 指回该差异，命中后由 handleMatched 正常配平出池。</p>
+     *
+     * @param leftDs           左侧数据集编码（顺序 = Tab A 消费清单）
+     * @param rightDs          右侧数据集编码
+     * @param keySqlByDs       ds_code → 该侧匹配键的 JSONB SQL 表达式（KeyExprEvaluator.toJsonSql）
+     * @param maxLookups       单轮最多反查条数（限流）
+     */
+    public List<LedgerRow> restoreMissingSide(String scenarioCode, String checkName, int poolMaxAgeDays,
+                                               String leftDs, String rightDs, Map<String, String> keySqlByDs,
+                                               Map<String, List<RowFilter>> includeByDs,
+                                               Map<String, List<RowFilter>> excludeByDs, int maxLookups) {
+        List<DetailDao.UnmatchedRow> pools = detailDao.openUnmatchedPools(scenarioCode, checkName, poolMaxAgeDays);
+        if (pools.isEmpty()) {
+            return List.of();
+        }
+        List<LedgerRow> rows = new ArrayList<>();
+        Set<String> seen = new HashSet<>();
+        int lookups = 0;
+        for (DetailDao.UnmatchedRow p : pools) {
+            // diffType 以“缺失的侧”命名：unmatched_right = 左侧有、右侧缺
+            String missingDs = "unmatched_right".equals(p.diffType) ? rightDs : leftDs;
+            if (missingDs == null || missingDs.isBlank() || p.matchKeyDisplay == null || p.matchKeyDisplay.isBlank()) {
+                continue;
+            }
+            String expr = keySqlByDs == null ? null : keySqlByDs.get(missingDs);
+            if (expr == null) {
+                continue;   // 缺失侧无匹配键模板（如 custom 策略）→ 无法反查
+            }
+            if (!seen.add(missingDs + "|" + p.matchKeyDisplay)) {
+                continue;
+            }
+            if (lookups >= maxLookups) {
+                log.info("pool missing-side restore: hit lookup cap {} (scenario={} check={})",
+                        maxLookups, scenarioCode, checkName);
+                break;
+            }
+            lookups++;
+            ReconSourceRecord rec = ledgerDao.findByKeyValue(missingDs, expr, p.matchKeyDisplay);
+            if (rec == null || (rec.getIsDeleted() != null && rec.getIsDeleted() != 0)) {
+                continue;
+            }
+            LedgerRow row = LedgerRow.of(rec, "pool").toBuilder().poolDetailId(p.detailId).build();
+            if (!RowFilter.visible(includeByDs == null ? null : includeByDs.get(missingDs),
+                    excludeByDs == null ? null : excludeByDs.get(missingDs), row.getRecordData())) {
+                continue;
+            }
+            rows.add(row);
+        }
+        if (!rows.isEmpty()) {
+            log.info("pool missing-side restore: scenario={} check={} candidates={} restored={}",
+                    scenarioCode, checkName, lookups, rows.size());
+        }
+        return rows;
     }
 }

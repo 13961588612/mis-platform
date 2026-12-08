@@ -106,6 +106,23 @@ public class VerdictService {
 
     // ---- 匹配一致：写索引 + 配平出池 ----
 
+    /**
+     * 边界外关闭：差异的全部行都早于对账起始边界（compare_start）→ 证据已不在本轮对账范围内，
+     * 就地关闭（status=resolved，reason=before_compare_start），避免它每轮被池还原后又被丢弃、永远空转。
+     *
+     * @return 1=本次关闭；0=已是 resolved（幂等）
+     */
+    public int closeBeforeCompareStart(long detailId) {
+        DetailDao.DetailRow d = detailDao.findById(detailId);
+        String was = d == null ? null : d.status;
+        if ("resolved".equals(was)) {
+            return 0;
+        }
+        detailDao.markResolved(detailId, "before_compare_start");
+        recordStatusHistory(detailId, was, "resolved", "before_compare_start");
+        return 1;
+    }
+
     private void handleMatched(ConfigSnapshot.LoadedScenario scenario, ConfigSnapshot.CheckSpec check,
                                MatchPair pair, Stats stats) {
         matchedIndexDao.replace(scenario.scenarioCode, check.checkName, PAIR_SEGMENT,
@@ -219,6 +236,16 @@ public class VerdictService {
         // 语义：0 金额 = 无交易量，对端无记录等价（金额差=0）；积分对账里 0 积分订单即此态。
         // 下次对账这行仍会进 unmatchedLeft → 再被跳过，幂等无副作用。
         if (isZeroAmountRow(check, row, side)) {
+            // 但该侧字段此前为 NULL（IFNULL(0) 前）时已生成过未平差异：这里若只 return，
+            // 差异每轮被池还原→判为 0 值跳过，永不配平也永不被关闭，updated_at 冻结。
+            // 故 0 值跳过时一并关闭同身份的未平差异，reason=zero_unmatched_skip。
+            DetailDao.IdentityState zeroState = detailDao.findIdentity(scenario.scenarioCode, check.checkName,
+                    PAIR_SEGMENT, hash);
+            if (zeroState != null && !"resolved".equals(zeroState.status)) {
+                detailDao.markResolved(zeroState.id, "zero_unmatched_skip");
+                recordStatusHistory(zeroState.id, zeroState.status, "resolved", "zero_unmatched_skip");
+                stats.resolved++;
+            }
             return;
         }
 
