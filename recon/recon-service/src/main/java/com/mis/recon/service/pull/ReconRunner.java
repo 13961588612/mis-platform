@@ -16,7 +16,9 @@ import com.mis.recon.dao.WatermarkDao;
 import com.mis.recon.domain.ledger.ReconSourceRecord;
 import com.mis.recon.domain.runtime.BacklogWindow;
 import com.mis.recon.domain.runtime.CompareResult;
+import com.mis.recon.domain.runtime.AnomalyRow;
 import com.mis.recon.domain.runtime.LedgerRow;
+import com.mis.recon.domain.runtime.MatchPair;
 import com.mis.recon.domain.runtime.MatchResult;
 import com.mis.recon.domain.runtime.Mismatch;
 import com.mis.recon.service.engine.CompareEngine;
@@ -27,6 +29,7 @@ import com.mis.recon.service.engine.MatchedIndexService;
 import com.mis.recon.service.engine.PoolService;
 import com.mis.recon.service.engine.RowFilter;
 import com.mis.recon.service.engine.VerdictService;
+import com.mis.recon.util.KeyExprEvaluator;
 import com.mis.recon.util.WindowExprResolver;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -55,6 +58,8 @@ public class ReconRunner {
     private static final Logger log = LoggerFactory.getLogger(ReconRunner.class);
     private static final DateTimeFormatter ABS_TIME = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
 
+    /** 单轮“补齐单边差异缺失侧”的最大反查条数（限流，避免池很大时拖慢对账） */
+    private static final int MISSING_SIDE_MAX_LOOKUPS = 500;
     private final ConfigSnapshot configSnapshot;
     private final WatermarkDao watermarkDao;
     private final CursorDao cursorDao;
@@ -217,16 +222,38 @@ public class ReconRunner {
         merge(dataset, poolService.openAndRestore(scenario.scenarioCode, check.checkName,
                 scenario.poolMaxAgeDays, includeByDs(check), excludeByDs(check), ignoreByDs(check)));
 
+        // 补齐池内单边差异的“缺失侧”：该侧行早已被增量消费（序号在游标之前），不会再进数据集，
+        // 只能按匹配键值反查台账把它拉回来，否则两侧永远不在同一轮，差异永远配不平。
+        if (check.match != null && !check.match.keyFields.isEmpty() && check.consumes.size() >= 2) {
+            Map<String, String> keySqlByDs = new HashMap<>();
+            check.match.keyFields.forEach((ds, tpl) -> {
+                String sql = KeyExprEvaluator.toJsonSql(tpl, "record_data");
+                if (sql != null) {
+                    keySqlByDs.put(ds, sql);
+                }
+            });
+            merge(dataset, poolService.restoreMissingSide(scenario.scenarioCode, check.checkName,
+                    scenario.poolMaxAgeDays, check.consumes.get(0).dsCode, check.consumes.get(1).dsCode,
+                    keySqlByDs, includeByDs(check), excludeByDs(check), MISSING_SIDE_MAX_LOOKUPS));
+        }
+
         VerdictService.Stats stats;
         if ("sum_check".equals(check.strategy)) {
+            // 对账起始边界（compare_start）：record_time 早于边界的行整体不参与对账
+            dropRowsBeforeCompareStart(dataset, scenario.compareStart);
             stats = runSumCheck(scenario, check, dataset);
         } else if ("custom".equals(check.strategy)) {
+            dropRowsBeforeCompareStart(dataset, scenario.compareStart);
             stats = runCustomMatch(scenario, check, dataset, dsAlias);
         } else if ("custom_check".equals(check.strategy)) {
+            dropRowsBeforeCompareStart(dataset, scenario.compareStart);
             stats = runCustomCheck(scenario, check, dataset);
         } else {
             MatchResult result = matchEngine.match(check.match, dataset);
             result = dropIgnoredUnmatched(check, result);
+            // 两两策略的边界过滤放在匹配之后：按“对”判断，避免把本可配平的两侧误拆成单边
+            int[] closedBeforeStart = new int[1];
+            result = dropOutOfWindow(result, scenario.compareStart, closedBeforeStart);
             long emptyKey = result.getAnomalies().stream().filter(a -> "empty_key".equals(a.getReason())).count();
             log.info("recon check match: scenario={} check={} dataset={} pairs={} unmatchedLeft={} unmatchedRight={} anomalies={}(emptyKey={})",
                     scenario.scenarioCode, check.checkName,
@@ -234,6 +261,7 @@ public class ReconRunner {
                     result.pairCount(), result.getUnmatchedLeft().size(), result.getUnmatchedRight().size(),
                     result.anomalyCount(), emptyKey);
             stats = verdictService.apply(scenario, check, result, dsAlias);
+            stats.resolved += closedBeforeStart[0];
         }
 
         for (ConfigSnapshot.DsConsume c : check.consumes) {
@@ -285,6 +313,152 @@ public class ReconRunner {
         result.setUnmatchedLeft(withoutDs(result.getUnmatchedLeft(), ignore));
         result.setUnmatchedRight(withoutDs(result.getUnmatchedRight(), ignore));
         return result;
+    }
+
+    /**
+     * 对账起始边界：剔除 record_time 早于 compare_start 的行（record_time 为 null 的行无法判定，保留）。
+     * 台账不动，仅本轮对账的合流数据集中剔除，故历史差异不新增、不重开。
+     */
+    private void dropRowsBeforeCompareStart(Map<String, List<LedgerRow>> dataset, LocalDateTime compareStart) {
+        if (compareStart == null) {
+            return;
+        }
+        int dropped = 0;
+        for (List<LedgerRow> rows : dataset.values()) {
+            int before = rows.size();
+            rows.removeIf(r -> r.getRecord() != null && r.getRecord().getRecordTime() != null
+                    && r.getRecord().getRecordTime().isBefore(compareStart));
+            dropped += before - rows.size();
+        }
+        if (dropped > 0) {
+            log.info("recon compare_start filter: dropped {} rows before {}", dropped, compareStart);
+        }
+    }
+
+    /**
+     * 对账起始边界（两两策略，配对感知）：
+     * <ul>
+     *   <li>配对：仅当<b>两侧都</b>早于边界时才整对丢弃——只要一侧在窗口内，整对必须保留参与比较，
+     *       否则会把本可配平的记录误报成单边差异（例：退款 11-27 / 原单 11-22，边界 11-25）；</li>
+     *   <li>单边 / 异常：该行早于边界即丢弃；</li>
+     *   <li>record_time 为 null 视为不可判定 → 保留；</li>
+     *   <li>被丢弃的行若来自未平差异池（poolDetailId 非空）→ 该差异证据已不在边界内，
+     *       就地关闭（reason=before_compare_start），否则它会被每轮还原后丢弃、永远空转。</li>
+     * </ul>
+     *
+     * @param closedOut 出参：本次关闭的池差异数（计入本轮 resolved 统计）
+     */
+    private MatchResult dropOutOfWindow(MatchResult result, LocalDateTime compareStart, int[] closedOut) {
+        if (compareStart == null || result == null) {
+            return result;
+        }
+        int dropped = 0;
+        if (result.getPairs() != null) {
+            List<MatchPair> kept = new ArrayList<>(result.getPairs().size());
+            for (MatchPair p : result.getPairs()) {
+                if (allBeforeStart(p, compareStart)) {
+                    dropped += p.leftSize() + p.rightSize();
+                    closePooled(poolDetailId(p), closedOut);
+                    continue;
+                }
+                kept.add(p);
+            }
+            result.setPairs(kept);
+        }
+        List<LedgerRow> left = dropRowsBefore(result.getUnmatchedLeft(), compareStart, closedOut);
+        dropped += result.getUnmatchedLeft() == null ? 0 : result.getUnmatchedLeft().size() - left.size();
+        result.setUnmatchedLeft(left);
+        List<LedgerRow> right = dropRowsBefore(result.getUnmatchedRight(), compareStart, closedOut);
+        dropped += result.getUnmatchedRight() == null ? 0 : result.getUnmatchedRight().size() - right.size();
+        result.setUnmatchedRight(right);
+        if (result.getAnomalies() != null) {
+            List<AnomalyRow> kept = new ArrayList<>(result.getAnomalies().size());
+            for (AnomalyRow a : result.getAnomalies()) {
+                if (allRowsBeforeStart(a.getLeftRows(), compareStart) && allRowsBeforeStart(a.getRightRows(), compareStart)) {
+                    dropped += sizeOf(a.getLeftRows()) + sizeOf(a.getRightRows());
+                    closePooled(firstPoolDetailId(a.getLeftRows(), a.getRightRows()), closedOut);
+                    continue;
+                }
+                kept.add(a);
+            }
+            result.setAnomalies(kept);
+        }
+        if (dropped > 0) {
+            log.info("recon compare_start filter (pair-aware): dropped {} rows before {} (closedPooled={})",
+                    dropped, compareStart, closedOut == null ? 0 : closedOut[0]);
+        }
+        return result;
+    }
+
+    /** 配对两侧是否都早于边界（单侧缺失 → 不整对丢弃，交由行级判断） */
+    private static boolean allBeforeStart(MatchPair p, LocalDateTime start) {
+        return p.getLeftSingle() != null && p.getRightSingle() != null
+                && beforeStart(p.getLeftSingle(), start) && beforeStart(p.getRightSingle(), start);
+    }
+
+    private static boolean allRowsBeforeStart(List<LedgerRow> rows, LocalDateTime start) {
+        return rows != null && !rows.isEmpty() && rows.stream().allMatch(r -> beforeStart(r, start));
+    }
+
+    private static int sizeOf(List<LedgerRow> rows) {
+        return rows == null ? 0 : rows.size();
+    }
+
+    private static boolean beforeStart(LedgerRow r, LocalDateTime start) {
+        return r != null && r.getRecord() != null && r.getRecord().getRecordTime() != null
+                && r.getRecord().getRecordTime().isBefore(start);
+    }
+
+    private List<LedgerRow> dropRowsBefore(List<LedgerRow> rows, LocalDateTime compareStart, int[] closedOut) {
+        if (rows == null) {
+            return null;
+        }
+        List<LedgerRow> kept = new ArrayList<>(rows.size());
+        for (LedgerRow r : rows) {
+            if (beforeStart(r, compareStart)) {
+                closePooled(r.getPoolDetailId(), closedOut);
+                continue;
+            }
+            kept.add(r);
+        }
+        return kept;
+    }
+
+    /** 池差异就地关闭（非池行 / 已关闭 → 跳过） */
+    private void closePooled(Long detailId, int[] closedOut) {
+        if (detailId == null) {
+            return;
+        }
+        int closed = verdictService.closeBeforeCompareStart(detailId);
+        if (closed > 0 && closedOut != null) {
+            closedOut[0] += closed;
+        }
+    }
+
+    private static Long poolDetailId(MatchPair p) {
+        if (p.getLeftSingle() != null && p.getLeftSingle().getPoolDetailId() != null) {
+            return p.getLeftSingle().getPoolDetailId();
+        }
+        if (p.getRightSingle() != null && p.getRightSingle().getPoolDetailId() != null) {
+            return p.getRightSingle().getPoolDetailId();
+        }
+        return null;
+    }
+
+    private static Long firstPoolDetailId(List<LedgerRow> a, List<LedgerRow> b) {
+        return firstPoolDetailId(a) != null ? firstPoolDetailId(a) : firstPoolDetailId(b);
+    }
+
+    private static Long firstPoolDetailId(List<LedgerRow> rows) {
+        if (rows == null) {
+            return null;
+        }
+        for (LedgerRow r : rows) {
+            if (r.getPoolDetailId() != null) {
+                return r.getPoolDetailId();
+            }
+        }
+        return null;
     }
 
     private List<LedgerRow> withoutDs(List<LedgerRow> rows, Set<String> ignore) {

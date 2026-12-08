@@ -197,10 +197,10 @@ export function ScenariosPage() {
   const current = scns?.list.find((s) => s.scenario_code === selected);
 
   return (
-    <div className="flex h-full gap-4">
+    <div className="flex h-full min-h-0 gap-4">
       {/* 左：场景列表 */}
-      <Card className="w-72 shrink-0">
-        <CardHeader className="flex-row items-center justify-between space-y-0 pb-3">
+      <Card className="flex w-72 shrink-0 flex-col overflow-hidden">
+        <CardHeader className="shrink-0 flex-row items-center justify-between space-y-0 pb-3">
           <CardTitle className="flex items-center gap-2 text-sm">
             <ListChecks className="h-4 w-4 text-primary" />
             场景
@@ -214,7 +214,7 @@ export function ScenariosPage() {
             </Button>
           </div>
         </CardHeader>
-        <CardContent className="p-2">
+        <CardContent className="min-h-0 flex-1 overflow-y-auto p-2">
           {isLoading && <div className="p-3 text-[13px] text-muted-foreground">加载中…</div>}
           {(scns?.list.length ?? 0) === 0 && !isLoading && (
             <div className="p-3 text-[13px] text-muted-foreground">暂无场景</div>
@@ -251,8 +251,8 @@ export function ScenariosPage() {
 
       {/* 右：场景详情 + 检查管理 */}
       {selected && current ? (
-        <Card className="min-w-0 flex-1">
-          <CardHeader className="flex-row items-start justify-between space-y-0">
+        <Card className="flex min-w-0 flex-1 flex-col overflow-hidden">
+          <CardHeader className="shrink-0 flex-row items-start justify-between space-y-0">
             <div>
               <CardTitle className="flex items-center gap-2">
                 {current.name}
@@ -300,8 +300,8 @@ export function ScenariosPage() {
               </PermissionGate>
             </div>
           </CardHeader>
-          <CardContent>
-            <div className="mb-3 flex items-center justify-between">
+          <CardContent className="flex min-h-0 flex-1 flex-col">
+            <div className="mb-3 flex shrink-0 items-center justify-between">
               <div className="text-[13px] font-semibold text-muted-foreground">
                 检查规则（{checks?.list.length ?? 0}）
               </div>
@@ -309,7 +309,7 @@ export function ScenariosPage() {
                 <FilePlus2 className="mr-1 h-3.5 w-3.5" /> 新增检查
               </Button>
             </div>
-            <div className="space-y-2">
+            <div className="min-h-0 flex-1 space-y-2 overflow-y-auto">
               {(checks?.list.length ?? 0) === 0 && (
                 <div className="rounded-md border border-dashed p-6 text-center text-[13px] text-muted-foreground">
                   暂无检查规则，点击「新增检查」配置 consume / match / compare 规则

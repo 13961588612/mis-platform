@@ -195,6 +195,23 @@ public class LedgerDao {
         jdbcTemplate.batchUpdate(
                 "UPDATE recon_source_record SET update_seq = nextval('recon_update_seq'), updated_at = now() WHERE id = ?",
                 ids, ids.size(), (ps, id) -> ps.setLong(1, id));
+        // 重打号后同步抬高该 ds 的水位：否则新序号高于水位，对账消费窗口看不到这些行，要等下一次整拉才生效
+        StringBuilder in = new StringBuilder();
+        for (Long id : ids) {
+            if (in.length() > 0) {
+                in.append(',');
+            }
+            in.append(id);
+        }
+        jdbcTemplate.update("""
+                UPDATE recon_seq_watermark w
+                   SET committed_seq = GREATEST(w.committed_seq, x.mx), updated_at = now()
+                  FROM (SELECT ds_code, MAX(update_seq) AS mx
+                          FROM recon_source_record
+                         WHERE id IN (%s)
+                         GROUP BY ds_code) x
+                 WHERE w.ds_code = x.ds_code
+                """.formatted(in));
         return ids.size();
     }
 
@@ -268,6 +285,21 @@ public class LedgerDao {
                  WHERE ds_code = ? AND is_deleted = 0 AND update_seq > ? AND update_seq <= ?
                  ORDER BY update_seq
                 """, SOURCE_ROW_MAPPER, dsCode, lo, hi);
+    }
+
+    /**
+     * 按“匹配键值”反查台账行（补单边差异的缺失侧用）：
+     * keySqlExpr 由 KeyExprEvaluator.toJsonSql 依该 ds 侧的匹配键模板生成，值取差异的 match_key_display。
+     */
+    public ReconSourceRecord findByKeyValue(String dsCode, String keySqlExpr, String value) {
+        String sql = "SELECT id, ds_code, record_key, record_data::text, record_time, biz_date, update_seq,"
+                + " is_deleted, deleted_at, amount_cent, amount_raw, amount_direction, last_pull_run_id,"
+                + " created_at, updated_at"
+                + " FROM recon_source_record"
+                + " WHERE ds_code = ? AND is_deleted = 0 AND (" + keySqlExpr + ") = ?"
+                + " LIMIT 1";
+        List<ReconSourceRecord> rows = jdbcTemplate.query(sql, SOURCE_ROW_MAPPER, dsCode, value);
+        return rows.isEmpty() ? null : rows.get(0);
     }
 
     private static final org.springframework.jdbc.core.RowMapper<ReconSourceRecord> SOURCE_ROW_MAPPER =

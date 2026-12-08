@@ -63,4 +63,33 @@ public final class KeyExprEvaluator {
         }
         return fields;
     }
+
+    /**
+     * 模板 → PG 侧 SQL 表达式（按台账 record_data 反查键值用，补单边差异缺失侧）。
+     * <p>例：{@code {order_code}} → {@code COALESCE(record_data->>'order_code','')}；
+     * {@code {a}_{b}} → {@code COALESCE(record_data->>'a','') || '_' || COALESCE(record_data->>'b','')}。
+     * 字面量做单引号转义；模板无占位符 → null（无法反查）。</p>
+     */
+    public static String toJsonSql(String expr, String jsonColumn) {
+        if (expr == null || expr.isBlank()) {
+            return null;
+        }
+        Matcher m = FIELD.matcher(expr);
+        List<String> parts = new ArrayList<>();
+        int last = 0;
+        while (m.find()) {
+            if (m.start() > last) {
+                parts.add("'" + expr.substring(last, m.start()).replace("'", "''") + "'");
+            }
+            parts.add("COALESCE(" + jsonColumn + "->>'" + m.group(1) + "', '')");
+            last = m.end();
+        }
+        if (parts.isEmpty()) {
+            return null;
+        }
+        if (expr.length() > last) {
+            parts.add("'" + expr.substring(last).replace("'", "''") + "'");
+        }
+        return String.join(" || ", parts);
+    }
 }

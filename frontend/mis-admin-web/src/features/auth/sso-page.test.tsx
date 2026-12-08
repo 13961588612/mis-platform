@@ -102,17 +102,17 @@ describe('SsoPage', () => {
     expect(loginMock).toHaveBeenCalledWith({ hostId: 'seeyon-a8', ticket: 'abc' });
   });
 
-  it('必须改密仍记下最大化 Copilot，改密页可稍后再改', async () => {
+  it('后端标记须改密时仍进门户并最大化 Copilot，不跳改密页', async () => {
     loginMock.mockResolvedValue({
       ...loginPayload,
       user: { ...loginPayload.user, mustChangePassword: true },
     });
     renderSso('/sso/seeyon-a8?tokenId=abc');
-    expect(await screen.findByTestId('change-password')).toBeTruthy();
+    expect(await screen.findByTestId('portal')).toBeTruthy();
     await waitFor(() => {
+      expect(useAuthStore.getState().user?.mustChangePassword).toBe(false);
       expect(useAiStore.getState().copilotOpen).toBe(true);
       expect(localStorage.getItem(COPILOT_EXPANDED_KEY)).toBe('1');
-      expect(sessionStorage.getItem(SSO_COPILOT_PENDING_KEY)).toBe('1');
     });
   });
 });

@@ -131,6 +131,44 @@ public class DetailDao {
                 scenarioCode, checkName, poolMaxAgeDays);
     }
 
+    /** 单边差异行（补缺失侧用）：差异身份 + 判定类型 + 匹配键可读值 */
+    public static class UnmatchedRow {
+        public final Long detailId;
+        public final String matchKeyHash;
+        public final String diffType;          // unmatched_left / unmatched_right
+        public final String matchKeyDisplay;
+
+        public UnmatchedRow(Long detailId, String matchKeyHash, String diffType, String matchKeyDisplay) {
+            this.detailId = detailId;
+            this.matchKeyHash = matchKeyHash;
+            this.diffType = diffType;
+            this.matchKeyDisplay = matchKeyDisplay;
+        }
+    }
+
+    /**
+     * 池内单边差异（unmatched）：只带差异身份，不含锚行。
+     * <p>用于补齐“缺失侧”台账行——单边差异的锚点只覆盖存在的那一侧，缺失侧行早已被消费（序号在游标之前），
+     * 不会再有增量窗口带它回来，必须按匹配键值反查台账。</p>
+     */
+    public List<UnmatchedRow> openUnmatchedPools(String scenarioCode, String checkName, int poolMaxAgeDays) {
+        return jdbcTemplate.query("""
+                SELECT id, match_key_hash, diff_type, match_key_display
+                  FROM recon_detail
+                 WHERE scenario_code = ? AND check_name = ?
+                   AND status IN ('pending', 'confirmed')
+                   AND handle_status = 'unhandled'
+                   AND diff_type IN ('unmatched_left', 'unmatched_right')
+                   AND match_key_display <> ''
+                   AND first_seen_at > now() - (interval '1 day' * ?)
+                """, (rs, i) -> new UnmatchedRow(
+                        rs.getLong("id"),
+                        rs.getString("match_key_hash"),
+                        rs.getString("diff_type"),
+                        rs.getString("match_key_display")),
+                scenarioCode, checkName, poolMaxAgeDays);
+    }
+
     /**
      * 差异身份 upsert（幂等核心）。INSERT 写 pending 三字段；DO UPDATE 只刷新证据字段，
      * <b>pending 字段不被覆盖</b>（由 resetPending / 独立流转控制）。

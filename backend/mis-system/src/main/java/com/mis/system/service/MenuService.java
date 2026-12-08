@@ -103,8 +103,8 @@ public class MenuService {
     }
 
     /**
-     * 用户已授权菜单所属的 APP id 集合（目录/页面；不含纯按钮）。
-     * 门户按此过滤：无任何菜单授权的 APP 不展示。
+     * 用户已授权菜单所属的 APP id 集合（可见的目录/页面；不含纯按钮、不含隐藏菜单）。
+     * 门户按此过滤：无任何侧栏可展示菜单的 APP 不展示（与 {@link #router} 的 visible 口径对齐）。
      */
     @Transactional(readOnly = true)
     public List<Long> accessibleAppIds(List<Long> menuIds) {
@@ -113,6 +113,7 @@ public class MenuService {
         }
         return menuRepository.findByIdInAndStatus(menuIds, 1).stream()
                 .filter(m -> m.getType() != MenuType.BUTTON)
+                .filter(m -> m.getVisible() == null || m.getVisible() == 1)
                 .map(SysMenu::getAppId)
                 .filter(id -> id != null && id > 0)
                 .distinct()

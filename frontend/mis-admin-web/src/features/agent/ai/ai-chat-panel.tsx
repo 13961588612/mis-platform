@@ -494,9 +494,6 @@ export function AiChatPanel({
               发送
             </Button>
           </div>
-          <p className="mt-1.5 text-[11px] text-muted-foreground">
-            {connectionState === 'connected' ? '已直连 Agent 网关 · 界面由 A2UI 动态生成' : '等待连接…'}
-          </p>
         </div>
       </div>
     </A2uiProvider>

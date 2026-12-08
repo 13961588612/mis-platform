@@ -405,8 +405,10 @@ public class ConfigValidationService {
     /** 窗口表达式解析：相对表达式按当前时刻换算（校验只验证 end>start），否则绝对时间。 */
     private LocalDateTime resolveWindowExpr(String expr) {
         String e = expr.trim();
-        if (WindowExprResolver.isRelative(e)) {
-            return WindowExprResolver.resolve(e, LocalDateTime.now());
+        // 先按相对表达式解析（{recon_time}-45d 这类不以 } 结尾，isRelative 判不出来），未识别再按绝对时间
+        LocalDateTime relative = WindowExprResolver.resolve(e, LocalDateTime.now());
+        if (relative != null) {
+            return relative;
         }
         return LocalDateTime.parse(e, WINDOW_FMT);
     }

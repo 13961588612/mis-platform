@@ -47,4 +47,14 @@ class KeyExprEvaluatorTest {
         assertEquals(List.of("order_no", "pay_channel"),
                 KeyExprEvaluator.extractFields("{order_no}_{pay_channel}"));
     }
+
+    @Test
+    void toJsonSqlSingleAndComposite() {
+        assertEquals("COALESCE(record_data->>'order_code', '')",
+                KeyExprEvaluator.toJsonSql("{order_code}", "record_data"));
+        assertEquals("COALESCE(record_data->>'order_no', '') || '_' || COALESCE(record_data->>'pay_channel', '')",
+                KeyExprEvaluator.toJsonSql("{order_no}_{pay_channel}", "record_data"));
+        assertNull(KeyExprEvaluator.toJsonSql("ORDER_CODE", "record_data"));
+        assertNull(KeyExprEvaluator.toJsonSql(null, "record_data"));
+    }
 }
