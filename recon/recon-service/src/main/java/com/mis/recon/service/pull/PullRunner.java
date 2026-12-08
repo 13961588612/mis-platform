@@ -117,6 +117,11 @@ public class PullRunner {
         LedgerDao.BatchResult result = ledgerService.upsertOne(
                 dsCode, ctx.ds.getRecordKeyExpression(), row, 0L,
                 ctx.ds.getTimeField(), ctx.amountSpec);
+        // 单条重拉同样要推水位：否则该行序号高于水位，对账消费窗口（update_seq <= 水位）看不到它，
+        // 表现为"重拉成功但差异仍在"，要等下一次整拉推水位后才生效
+        if (result.maxSeq > 0) {
+            seqWatermarkService.commit(dsCode, result.maxSeq);
+        }
         Map<String, Object> resp = new LinkedHashMap<>();
         resp.put("found", true);
         resp.put("record_key", recordKey);

@@ -58,7 +58,10 @@ public class SourceFetcher implements PullFetcher {
         String finalSql;
         Object[] args;
         if (lastTime == null) {
-            finalSql = bound.sql;
+            // 首屏也必须按 (time, pk) 排序：否则源库返回顺序与后续键集页不一致，会漏掉「排序键介于两者之间」的行
+            finalSql = pkField == null || pkField.isBlank()
+                    ? bound.sql
+                    : dialect.wrapOrder(bound.sql, timeField, pkField);
             args = bound.args;
         } else {
             finalSql = dialect.wrapKeyset(bound.sql, bound.args, timeField, pkField, batchSize);
