@@ -48,6 +48,21 @@ export function hasFormLoader(formCode: string | null | undefined): boolean {
   return !!formCode && Object.prototype.hasOwnProperty.call(loaders, formCode);
 }
 
+/**
+ * 子应用/远程页使用的 formCode（无壳 React loader）。
+ * 表单注册仍可绑定 Agent/Skill；审批页不会渲染这些 code。
+ */
+export const REMOTE_FORM_CODES = ['SPM_COUPON_CLOSE_CLEANUP'] as const;
+
+export function isRemoteFormCode(formCode: string | null | undefined): boolean {
+  return !!formCode && (REMOTE_FORM_CODES as readonly string[]).includes(formCode);
+}
+
+/** 壳组件或已登记的远程编码，列表页不标「未关联组件」。 */
+export function isKnownFormCode(formCode: string | null | undefined): boolean {
+  return hasFormLoader(formCode) || isRemoteFormCode(formCode);
+}
+
 /** 全部有前端实现的 formCode（字典序）。 */
 export function listFormLoaderCodes(): string[] {
   return Object.keys(loaders).sort((a, b) => a.localeCompare(b, 'en'));

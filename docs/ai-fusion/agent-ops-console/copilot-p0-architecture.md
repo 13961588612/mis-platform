@@ -366,7 +366,7 @@ P0 不新增任何第三方依赖。所有附件交互用原生 DOM 事件 + `fe
 
 ## 9. 待明确事项（遗留决策点）
 
-1. **BFF 上传端点 `sys_api` 登记**：`api-permission.deny-unmapped` 若为真，需在 `sys_api` 注册表补 `/api/v1/agent-ops/files/upload` 权限码（建议 `PERM_AGENT_OPS_FILE_UPLOAD`，与 `#29` 同域）。需工程师确认当前 `application.yml` 实际值；如为 true 则 T01 必须包含登记。
+1. **BFF 上传端点 `sys_api` 登记**：~~`api-permission.deny-unmapped` 若为真，需在 `sys_api` 注册表补 `/api/v1/agent-ops/files/upload`。~~ **已由 V192 落地**：sys_api **93239** / code **00920085**，绑 `agent:chat:use` 92032。未跑迁移或 Registry 未刷新时仍会 40300「接口未授权映射」。
 2. **下载代理端点是否存在**：ai-platform `/api/v1/files/{id}` 是否在 BFF 已有 GET 透传？若 `#29` 同文件未暴露，需 BFF 补 `GET /files/{id}` 透传（T01 一并处理）。前端暂按「存在」设计，联调时核实。
 3. **历史 A2UI 还原**：`SessionMessage.metadata` 是否含 A2UI 渲染指令（operations/surfaceId）？Explore 结论称「无 A2UI 字段」。若历史 assistant 消息的 A2UI 卡片无法从 metadata 还原，P0-2.2 的「含 A2UI 卡片」仅能还原**纯文本/旧协议 ui.render** 部分，A2UI surface 卡片历史恢复需 P1 评估（不影响 P0 骨架与 text 恢复）。建议工程师联调时抽样验证。
 4. **sid 落库时序**：PRD P0-2.4 降级依赖「先发过消息才落库」。首次打开全新会话（无任何消息）时历史必为空——此为空会话正常态，非 bug；需在 UI 文案上区分「加载中 / 空会话 / 失败」三态，避免用户误解。

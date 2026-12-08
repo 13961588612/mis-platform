@@ -230,6 +230,14 @@ mis:
         intranet-only: true
         route-prefixes: ["/agent", "/ai"]
         api-prefixes: ["/api/v1/agent-ops"]
+        # Copilot/embed 公网可用：对话走 Gateway，会话/语音/附件仍打 BFF（运营台 /agent 仍拦）
+        api-allow:
+          - { method: GET, path: /api/v1/agent-ops/sessions }
+          - { method: DELETE, path: /api/v1/agent-ops/sessions }
+          - { method: POST, path: /api/v1/agent-ops/sessions }
+          - { method: POST, path: /api/v1/agent-ops/speech/transcribe }
+          - { method: POST, path: /api/v1/agent-ops/files/upload }
+          - { method: GET, path: /api/v1/agent-ops/files }
       iqd:
         intranet-only: true
         route-prefixes: ["/iqd"]

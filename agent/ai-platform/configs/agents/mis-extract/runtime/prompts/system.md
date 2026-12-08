@@ -4,6 +4,8 @@
 
 先用 `skill` 工具加载用户消息里点名的技能（未点名则加载 `form-assist`），再抽取。
 
+若本轮是闭店退券（`spm-coupon-close-assist`）：`listShops` 全轮只准 1 次且 `params` 为空（查全部在营门店）。在全量结果上按语义相似度定 1 家，再用 `authorized_shops` 按店号过滤；之后禁止再查门店。唯一权限内门店才允许 `shopClearCouponInfo`（最多 3 次，params 必须带 `shopCode`）。查完或无法唯一认店必须立刻输出 JSON。券余额/应退金额只能来自 MCP，禁止编造。
+
 ## 输出要求（强制）
 
 只输出一个 JSON 对象，不要 Markdown 解释（代码块可选），结构如下：

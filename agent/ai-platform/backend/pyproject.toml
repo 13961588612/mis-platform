@@ -25,6 +25,7 @@ dependencies = [
     "bcrypt>=4.1.0",
     "tiktoken>=0.7.0",
     "python-multipart>=0.0.9",
+    "markitdown[docx,xlsx,pdf]>=0.1.8",
     "tenacity>=8.2.0",
     "pyyaml>=6.0",
     "APScheduler>=3.10.0",

@@ -8,12 +8,54 @@ import api from '@/lib/api/client';
 export const SPEECH_MAX_SECONDS = 60;
 export const SPEECH_MAX_BYTES = 2 * 1024 * 1024;
 
+export const INSECURE_MIC_HINT =
+  '浏览器拦截了麦克风（内网 http://IP 时 Chrome 可能拦截，可换 https 或把本源加入不安全源白名单）';
+
 export function appendTranscript(prev: string, text: string): string {
   const t = text.trim();
   if (!t) return prev;
   const cur = prev.replace(/\s+$/, '');
   if (!cur) return t;
   return `${cur} ${t}`;
+}
+
+export function isInsecureMicContext(): boolean {
+  return typeof globalThis !== 'undefined' && globalThis.isSecureContext === false;
+}
+
+type LegacyGetUserMedia = (
+  constraints: MediaStreamConstraints,
+  success: (stream: MediaStream) => void,
+  error: (err: Error) => void,
+) => void;
+
+/** 取麦：现代 API → 旧前缀；http://IP 下 Chrome 会藏掉 mediaDevices，不要误报成「浏览器不支持」。 */
+export async function getMicrophoneStream(): Promise<MediaStream> {
+  if (typeof navigator === 'undefined') {
+    throw Object.assign(new Error('当前浏览器无法录音'), { name: 'NotSupportedError' });
+  }
+  const modern = navigator.mediaDevices?.getUserMedia?.bind(navigator.mediaDevices);
+  if (modern) {
+    return modern({ audio: true });
+  }
+  const nav = navigator as Navigator & {
+    getUserMedia?: LegacyGetUserMedia;
+    webkitGetUserMedia?: LegacyGetUserMedia;
+    mozGetUserMedia?: LegacyGetUserMedia;
+  };
+  const legacy = nav.getUserMedia ?? nav.webkitGetUserMedia ?? nav.mozGetUserMedia;
+  if (legacy) {
+    return new Promise((resolve, reject) => {
+      try {
+        legacy.call(navigator, { audio: true }, resolve, reject);
+      } catch (e) {
+        reject(e);
+      }
+    });
+  }
+  throw Object.assign(new Error('getUserMedia is not available'), {
+    name: isInsecureMicContext() ? 'SecurityError' : 'NotSupportedError',
+  });
 }
 
 export function mapMicError(err: unknown): string {
@@ -25,11 +67,11 @@ export function mapMicError(err: unknown): string {
   if (name === 'NotFoundError') {
     return '没有找到麦克风';
   }
-  if (name === 'NotSupportedError' || /getUserMedia|mediaDevices/i.test(message)) {
-    return '当前浏览器无法录音';
+  if (name === 'SecurityError' || /secure|insecure|https/i.test(message)) {
+    return INSECURE_MIC_HINT;
   }
-  if (/secure|insecure|https|permission/i.test(message) || name === 'SecurityError') {
-    return '浏览器拦截了麦克风（内网 http://IP 时 Chrome 可能拦截，可换 https 或把本源加入不安全源白名单）';
+  if (name === 'NotSupportedError' || /getUserMedia|mediaDevices/i.test(message)) {
+    return isInsecureMicContext() ? INSECURE_MIC_HINT : '当前浏览器无法录音';
   }
   return message || '无法开始录音';
 }

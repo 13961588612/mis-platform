@@ -15,6 +15,48 @@ export function skillRunPermission(skillId: string): string {
   return `ai:skill:${skillId}:run`;
 }
 
+/** 把助手回复格式化为可展示 JSON；解析失败则原文。 */
+export function formatAssistReply(raw: string): string {
+  const text = raw.trim();
+  if (!text) return '';
+  const fenced = /```(?:json)?\s*([\s\S]*?)```/i.exec(text);
+  const candidate = (fenced?.[1] ?? text).trim();
+  const sliced = sliceJsonObject(candidate);
+  if (!sliced) return raw;
+  try {
+    return JSON.stringify(JSON.parse(sliced), null, 2);
+  } catch {
+    return raw;
+  }
+}
+
+export function parseFormAssistPayload(raw: string): {
+  fields: Record<string, unknown>;
+  items: unknown[];
+  shopCandidates: unknown[];
+} {
+  const fields = parseFormAssistFields(raw);
+  const text = raw.trim();
+  const fenced = /```(?:json)?\s*([\s\S]*?)```/i.exec(text);
+  const candidate = (fenced?.[1] ?? text).trim();
+  const sliced = sliceJsonObject(candidate);
+  let items: unknown[] = [];
+  let shopCandidates: unknown[] = [];
+  if (sliced) {
+    try {
+      const parsed = JSON.parse(sliced) as unknown;
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+        const obj = parsed as Record<string, unknown>;
+        if (Array.isArray(obj.items)) items = obj.items;
+        if (Array.isArray(obj.shopCandidates)) shopCandidates = obj.shopCandidates;
+      }
+    } catch {
+      /* ignore */
+    }
+  }
+  return { fields, items, shopCandidates };
+}
+
 /** 从助手回复中取出 `{ fields }`；键必须是 schema.key。 */
 export function parseFormAssistFields(raw: string): Record<string, unknown> {
   const text = raw.trim();

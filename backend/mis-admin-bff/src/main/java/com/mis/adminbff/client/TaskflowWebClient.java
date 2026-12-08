@@ -771,6 +771,14 @@ public class TaskflowWebClient extends AbstractDownstreamClient {
                 .retrieve().bodyToMono(FORM_DEF_ONE));
     }
 
+    public FormDefinitionVO formDefinitionByCode(String code, Long tenantId) {
+        Map<String, Object> q = new LinkedHashMap<>();
+        q.put("tenantId", tenantId);
+        return block(client().get()
+                .uri(uriOf("/internal/v1/form-definitions/code/{code}", pathVars("code", code), q))
+                .retrieve().bodyToMono(FORM_DEF_ONE));
+    }
+
     public Long createFormDefinition(Long tenantId, Long operatorId, Map<String, Object> body) {
         Map<String, Object> q = new LinkedHashMap<>();
         q.put("tenantId", tenantId);

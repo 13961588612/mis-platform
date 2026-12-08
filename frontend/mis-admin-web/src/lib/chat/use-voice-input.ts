@@ -1,5 +1,6 @@
 import { useCallback, useRef, useState } from 'react';
 import {
+  getMicrophoneStream,
   mapMicError,
   SPEECH_MAX_SECONDS,
   transcribeSpeech,
@@ -62,13 +63,14 @@ export function useVoiceInput() {
 
   const start = useCallback(async () => {
     setError(null);
-    if (typeof navigator === 'undefined' || !navigator.mediaDevices?.getUserMedia) {
-      setError('当前浏览器无法录音');
-      return;
-    }
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const stream = await getMicrophoneStream();
       streamRef.current = stream;
+      if (typeof MediaRecorder === 'undefined') {
+        releaseStream();
+        setError(mapMicError(Object.assign(new Error('MediaRecorder'), { name: 'NotSupportedError' })));
+        return;
+      }
       chunksRef.current = [];
       const mime = pickMimeType();
       const rec = new MediaRecorder(stream, { mimeType: mime });

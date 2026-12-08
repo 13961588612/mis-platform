@@ -56,7 +56,8 @@ RUN pip install --no-cache-dir \
     "pyyaml>=6.0" \
     "APScheduler>=3.10.0" \
     "mcp>=0.1.0" \
-    "openharness-ai>=0.1.9"
+    "openharness-ai>=0.1.9" \
+    "markitdown[docx,xlsx,pdf]>=0.1.8"
 
 # ===== Stage 2: Production runtime =====
 FROM base AS production

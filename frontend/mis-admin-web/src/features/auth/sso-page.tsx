@@ -41,14 +41,14 @@ export function SsoPage() {
     void (async () => {
       try {
         const data = await loginWithTicket({ hostId, ticket });
-        setSession(data);
+        // OA SSO 不强制改密（与账号密码登录、embed CIP 策略一致：仅账密登录仍可强制）
+        setSession({
+          ...data,
+          user: { ...data.user, mustChangePassword: false },
+        });
         await bootstrapSession();
         if (openCopilot) {
           launchCopilotMaximized();
-        }
-        if (data.user.mustChangePassword) {
-          navigate('/change-password', { replace: true });
-          return;
         }
         navigate('/portal', { replace: true });
       } catch (err) {
