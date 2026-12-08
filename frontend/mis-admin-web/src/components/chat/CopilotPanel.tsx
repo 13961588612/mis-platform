@@ -917,16 +917,6 @@ export function CopilotPanel({
                 )}
               </div>
             </div>
-            <p
-              className={cn(
-                'mt-1.5 text-[11px] text-muted-foreground',
-                expanded ? 'w-[60%] min-w-[min(100%,32rem)] text-center' : undefined,
-              )}
-            >
-              {chat.connectionState === 'connected'
-                ? '已直连 Agent 网关 · 界面由 A2UI 动态生成'
-                : '等待连接…'}
-            </p>
           </div>
         </div>
       </div>
