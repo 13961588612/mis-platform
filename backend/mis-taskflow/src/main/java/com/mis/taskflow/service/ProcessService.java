@@ -908,7 +908,8 @@ public class ProcessService {
                 i.getCurrentNodeCode(),
                 null, i.getProgress(), i.getPostProcessStatus(), i.getPostRetryCount(),
                 i.getCreatedAt(), i.getCompletedAt(), appCode, i.getTitle(),
-                includeFormData ? i.getFormData() : null);
+                includeFormData ? i.getFormData() : null,
+                nullableId(i.getFormRecordId()));
     }
 
     /**

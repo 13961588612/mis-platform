@@ -20,6 +20,9 @@ export const FORM_STATUS_DISABLED = 'DISABLED';
 /** 工作流关联：纯表单 / 本地流程 / 外部工作流。 */
 export type WorkflowBindingType = 'NONE' | 'LOCAL' | 'EXTERNAL';
 
+/** ADR-023：壳内组件 vs micro-app 远程。 */
+export type FormUiHost = 'SHELL' | 'REMOTE';
+
 export interface FormDefinitionItem {
   id: string;
   tenantId: string;
@@ -43,8 +46,18 @@ export interface FormDefinitionItem {
   aiAgentId?: string | null;
   /** 自动填单 Skill id。 */
   aiSkillId?: string | null;
+  /** ADR-023：SHELL / REMOTE。 */
+  uiHost?: FormUiHost | string | null;
+  /** REMOTE 时 sys_app.code。 */
+  ownerApp?: string | null;
+  /** REMOTE 只读路由模板。 */
+  remoteViewPath?: string | null;
   createdAt: string | null;
   updatedAt: string | null;
+}
+
+export function isRemoteUiHost(item: Pick<FormDefinitionItem, 'uiHost'> | null | undefined): boolean {
+  return (item?.uiHost ?? 'SHELL').toUpperCase() === 'REMOTE';
 }
 
 function unwrapList(res: { data: ApiResult<FormDefinitionItem[] | null> }): FormDefinitionItem[] {
@@ -94,11 +107,13 @@ export async function getFormDefinition(id: string, tenantId: string): Promise<F
 /** 按 formCode 读启用中的定义（`GET /api/v1/form-definitions/code/{code}`，V191）。 */
 export async function getFormDefinitionByCode(
   code: string,
-  tenantId: string,
+  tenantId?: string | null,
 ): Promise<FormDefinitionItem> {
+  const params: Record<string, string> = {};
+  if (tenantId) params.tenantId = tenantId;
   const res = await api.get<ApiResult<FormDefinitionItem | null>>(
     `/form-definitions/code/${encodeURIComponent(code)}`,
-    { params: { tenantId } },
+    { params },
   );
   if (res.data.code !== 0) throw new Error(res.data.message || '获取表单定义失败');
   if (!res.data.data) throw new Error('表单定义不存在');
@@ -120,6 +135,9 @@ export interface UpsertFormDefinitionRequest {
   externalWorkflowRef: string | null;
   aiAgentId: string | null;
   aiSkillId: string | null;
+  uiHost: FormUiHost;
+  ownerApp: string | null;
+  remoteViewPath: string | null;
 }
 
 /** 编码正则：以大写字母开头，仅含大写字母/数字/下划线，长度 2-64。大小写敏感。 */

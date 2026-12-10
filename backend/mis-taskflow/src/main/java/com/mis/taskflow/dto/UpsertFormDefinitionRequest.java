@@ -11,6 +11,9 @@ import jakarta.validation.constraints.Size;
  *
  * <p>V149：工作流关联在本请求维护（{@code workflowBindingType} + 对应字段）；
  * 流程定义侧不再写关联。
+ *
+ * <p>V194 / ADR-023：{@code uiHost=REMOTE} 时须填 {@code ownerApp}+{@code remoteViewPath}；
+ * 远程允许 NONE / LOCAL。
  */
 public record UpsertFormDefinitionRequest(
         Long categoryId,
@@ -40,11 +43,32 @@ public record UpsertFormDefinitionRequest(
         String aiAgentId,
         /** 自动填单 Skill；与 aiAgentId 成对。 */
         @Size(max = 128, message = "自动填单 Skill 最长 128 字符")
-        String aiSkillId
+        String aiSkillId,
+        /** SHELL / REMOTE；null 视为 SHELL。 */
+        @Size(max = 16, message = "uiHost 最长 16 字符")
+        String uiHost,
+        /** REMOTE 时必填。 */
+        @Size(max = 64, message = "ownerApp 最长 64 字符")
+        String ownerApp,
+        /** REMOTE 时必填。 */
+        @Size(max = 512, message = "remoteViewPath 最长 512 字符")
+        String remoteViewPath
 ) {
-    /** 兼容旧调用方（无工作流关联字段 → NONE；无 AI 填单）。 */
+    /** 兼容旧调用方（无工作流 / AI / 远程字段）。 */
     public UpsertFormDefinitionRequest(Long categoryId, String code, String name, String description,
                                        String status, Integer sortOrder, String config) {
-        this(categoryId, code, name, description, status, sortOrder, config, "NONE", null, null, null, null, null);
+        this(categoryId, code, name, description, status, sortOrder, config,
+                "NONE", null, null, null, null, null, "SHELL", null, null);
+    }
+
+    /** 兼容 V173 测试夹具（有绑定与 AI，无远程 UI 字段 → SHELL）。 */
+    public UpsertFormDefinitionRequest(Long categoryId, String code, String name, String description,
+                                       String status, Integer sortOrder, String config,
+                                       String workflowBindingType, Long workflowDefinitionId,
+                                       String externalWorkflowSystem, String externalWorkflowRef,
+                                       String aiAgentId, String aiSkillId) {
+        this(categoryId, code, name, description, status, sortOrder, config,
+                workflowBindingType, workflowDefinitionId, externalWorkflowSystem, externalWorkflowRef,
+                aiAgentId, aiSkillId, "SHELL", null, null);
     }
 }

@@ -37,6 +37,11 @@ public class FormDefinition {
     /** 关联外部工作流系统（运行时对接后续迭代）。 */
     public static final String BINDING_EXTERNAL = "EXTERNAL";
 
+    /** 壳内 React loader（默认）。 */
+    public static final String UI_HOST_SHELL = "SHELL";
+    /** micro-app 远程子应用（ADR-023）。 */
+    public static final String UI_HOST_REMOTE = "REMOTE";
+
     @Id
     private Long id;
 
@@ -96,6 +101,22 @@ public class FormDefinition {
     @Column(name = "ai_skill_id", length = 128)
     private String aiSkillId;
 
+    /**
+     * UI 宿主：{@link #UI_HOST_SHELL} / {@link #UI_HOST_REMOTE}（ADR-023）。
+     */
+    @Column(name = "ui_host", nullable = false, length = 16)
+    private String uiHost = UI_HOST_SHELL;
+
+    /** REMOTE 时对应 {@code sys_app.code}。 */
+    @Column(name = "owner_app", length = 64)
+    private String ownerApp;
+
+    /**
+     * REMOTE 只读路由模板，可含 {@code {formCode}} / {@code {recordId}} / {@code {instanceId}}。
+     */
+    @Column(name = "remote_view_path", length = 512)
+    private String remoteViewPath;
+
     @Column(nullable = false)
     private Integer deleted = 0;
 
@@ -138,6 +159,12 @@ public class FormDefinition {
     public void setAiAgentId(String aiAgentId) { this.aiAgentId = aiAgentId; }
     public String getAiSkillId() { return aiSkillId; }
     public void setAiSkillId(String aiSkillId) { this.aiSkillId = aiSkillId; }
+    public String getUiHost() { return uiHost; }
+    public void setUiHost(String uiHost) { this.uiHost = uiHost; }
+    public String getOwnerApp() { return ownerApp; }
+    public void setOwnerApp(String ownerApp) { this.ownerApp = ownerApp; }
+    public String getRemoteViewPath() { return remoteViewPath; }
+    public void setRemoteViewPath(String remoteViewPath) { this.remoteViewPath = remoteViewPath; }
     public Integer getDeleted() { return deleted; }
     public void setDeleted(Integer deleted) { this.deleted = deleted; }
     public Long getCreatedBy() { return createdBy; }

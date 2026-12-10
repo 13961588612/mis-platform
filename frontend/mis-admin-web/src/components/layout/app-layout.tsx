@@ -572,7 +572,7 @@ export function AppLayout() {
 
         <div className="flex h-full min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
           {isRemoteApp ? null : <TabBar />}
-          <main className="flex min-h-0 flex-1 flex-col overflow-hidden bg-background">
+          <main className="flex min-h-0 flex-1 flex-col overflow-hidden bg-card">
             {/* remote 子应用自带侧栏与页内边距，壳子不再叠加 p-4/p-6，否则左栏与内容间出现双份留白 */}
             <div
               className={cn(

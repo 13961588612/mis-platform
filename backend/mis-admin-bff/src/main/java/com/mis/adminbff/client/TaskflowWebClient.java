@@ -45,6 +45,13 @@ public class TaskflowWebClient extends AbstractDownstreamClient {
 
     private static final Logger log = LoggerFactory.getLogger(TaskflowWebClient.class);
 
+    /**
+     * 单次响应缓冲上限（16MB）。WebClient 默认 256KB；form_record 含附件 data URL /
+     * payloadSnapshot 时易越界，解码失败会被兜成「下游调用失败: HTTP 200」。
+     * 只放宽本客户端：见 {@link #buildClient} 的 {@code clone()}。
+     */
+    private static final int MAX_IN_MEMORY_BYTES = 16 * 1024 * 1024;
+
     private static final ParameterizedTypeReference<Result<Map<String, Object>>> MAP =
             new ParameterizedTypeReference<>() {};
     private static final ParameterizedTypeReference<Result<PageResult<MessageVO>>> MESSAGE_PAGE =
@@ -119,11 +126,14 @@ public class TaskflowWebClient extends AbstractDownstreamClient {
             WebClient.Builder plainBuilder,
             WebClient.Builder loadBalancedBuilder,
             BffProperties properties) {
-        WebClient.Builder builder = properties.isTaskflowDiscoveryEnabled() ? loadBalancedBuilder : plainBuilder;
-        return builder.baseUrl(resolveBaseUrl(
-                properties.isTaskflowDiscoveryEnabled(),
-                properties.getTaskflowServiceId(),
-                properties.getTaskflowBaseUrl())).build();
+        WebClient.Builder shared = properties.isTaskflowDiscoveryEnabled() ? loadBalancedBuilder : plainBuilder;
+        return shared.clone()
+                .baseUrl(resolveBaseUrl(
+                        properties.isTaskflowDiscoveryEnabled(),
+                        properties.getTaskflowServiceId(),
+                        properties.getTaskflowBaseUrl()))
+                .codecs(configurer -> configurer.defaultCodecs().maxInMemorySize(MAX_IN_MEMORY_BYTES))
+                .build();
     }
 
     // ------------------------------------------------------------------

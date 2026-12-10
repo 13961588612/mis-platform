@@ -147,7 +147,9 @@
      height:100% 链失去固定参照——内容超高时既无法在子应用内滚动，
      又被壳层 overflow-hidden 裁掉底部（实测：内容增则两容器同步增高，永无溢出）。
      这里把 <micro-app> 固定为壳子布局给定高度（flex 撑满主区），
-     并让 <micro-app-body> 自身可纵向滚动，保证任何子应用页面的溢出都可滚到底。 */
+     并让 <micro-app-body> 自身可纵向滚动，保证任何子应用页面的溢出都可滚到底。
+     审批页 RemoteFormEmbed 的包裹层必须给确定 height（见 remote-form-embed.tsx），
+     只写 min-height 时本规则会把高度算成 0，表单区空白。 */
   micro-app {
     height: 100%;
     min-height: 0;

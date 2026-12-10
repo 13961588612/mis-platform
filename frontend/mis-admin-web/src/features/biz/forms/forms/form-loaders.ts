@@ -52,7 +52,7 @@ export function hasFormLoader(formCode: string | null | undefined): boolean {
  * 子应用/远程页使用的 formCode（无壳 React loader）。
  * 表单注册仍可绑定 Agent/Skill；审批页不会渲染这些 code。
  */
-export const REMOTE_FORM_CODES = ['SPM_COUPON_CLOSE_CLEANUP'] as const;
+export const REMOTE_FORM_CODES = ['SPM_COUPON_CLOSE_CLEANUP', 'SPM_WF_DEMO'] as const;
 
 export function isRemoteFormCode(formCode: string | null | undefined): boolean {
   return !!formCode && (REMOTE_FORM_CODES as readonly string[]).includes(formCode);

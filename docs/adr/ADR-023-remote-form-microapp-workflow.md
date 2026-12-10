@@ -108,9 +108,10 @@ LOCAL 另须：在子应用内发起（`form_record` + `startProcess`），经 B
 
 ## 待实现（非决策阻塞）
 
-- [ ] Flyway 追加 `form_definition` 远程相关列与校验
-- [ ] 表单管理 UI：远程允许 LOCAL；强制 `owner_app` + `remote_view_path`
-- [ ] `ProcessShell` / `FormShell` 远程嵌挂分支
-- [ ] SPM demo：编辑 / 只读 / 发起 / 权限码 / seed
-- [ ] 更新标准表单 SOP（`05-standard-form-development-guide.md`）远程章节
-- [ ] 既有 V191 远程 NONE 表单补只读页（P1）
+- [x] Flyway 追加 `form_definition` 远程相关列与校验（V194）
+- [x] 表单管理 UI：远程允许 LOCAL；强制 `owner_app` + `remote_view_path`
+- [x] `ProcessShell` / `FormShell` 远程嵌挂分支
+- [x] SPM demo：编辑 / 只读 / 发起 / 权限码 / seed（`SPM_WF_DEMO`，仓 mis-spm-biz）
+- [x] 更新标准表单 SOP（`05-standard-form-development-guide.md`）远程章节
+- [ ] 既有 V191 远程 NONE 表单补只读页（P1，闭店退券路径已占位）
+- [ ] 联调验收：迁移 + 壳嵌挂高度/通信打磨（P1）

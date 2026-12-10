@@ -46,8 +46,8 @@ const PORTAL_TABS: ReadonlyArray<{
  *   <li>header 的 `border-b` 占 y = 55…56，正好被这 56px 完整压住。绘制顺序上，
  *       父元素自身边框在**第 1 步**、普通流后代在**第 3 步**（CSS 2.1 Appendix E），
  *       子元素**画在父边框之上**；且 header 无 `overflow: hidden` ⇒ 不裁剪。
- *       于是选中 tab 的 `bg-background` 灰一路盖过 header 边框、接到下方
- *       `<main>` 的 `bg-background` 灰，视觉上连成一体。</li>
+ *       于是选中 tab 的 `bg-card` 白一路盖过 header 边框、接到下方
+ *       `<main>` 的 `bg-card` 白，视觉上连成一体。</li>
  *   <li>顶边不溢出：border box 顶边 = 0，与 header 内容盒顶边齐平，不会探出顶栏上方。</li>
  * </ul>
  *
@@ -80,7 +80,7 @@ const PORTAL_TAB_LIST_CLASS = 'flex shrink-0 items-stretch self-stretch -mb-px';
  * <ul>
  *   <li>高度来源唯一 = `h-full`（父容器确定高），padding/border/字号都不影响外框；</li>
  *   <li>active 变体 {@link PORTAL_TAB_ACTIVE_CLASS} 只含**颜色**类
- *       （`border-x-border` / `bg-background` / `text-foreground`），
+ *       （`border-x-border` / `bg-card` / `text-foreground`），
  *       不含任何 `margin` / `padding` / `border-*-width` / `h-*` / `text-[*px]`；</li>
  *   <li>压盖用的 `-mb-px` 在容器上，是常量。</li>
  * </ul>
@@ -100,16 +100,15 @@ const PORTAL_TAB_LIST_CLASS = 'flex shrink-0 items-stretch self-stretch -mb-px';
  * 普通 `button` + 手写 `role="tab"` 语义，数据源唯一 = {@link usePortalTabStore}。
  */
 const PORTAL_TAB_CLASS =
-  'inline-flex h-full shrink-0 items-center gap-1.5 rounded-t border-x border-x-transparent px-3.5 py-2 text-[13px] font-medium text-primary transition-colors hover:bg-accent hover:text-foreground';
+  'inline-flex h-full shrink-0 items-center gap-1.5 rounded-t border-x border-x-transparent bg-muted px-3.5 py-2 text-[13px] font-medium text-primary transition-colors hover:bg-accent hover:text-foreground';
 
 /**
  * 顶栏 tab 的**选中态**变体：只改颜色，不改任何影响盒模型的声明。
  *
- * <p>`bg-background`（`220 14% 95.5%` 浅灰）与 `<main>` 底色同一个 token ⇒ 选中 tab
- * 与下方工作区同色；**不用** `bg-card`（纯白，接不上）也**不用** `bg-muted`
- * （`220 14% 93%`，比工作区深一档，会露出一条色差）。
+ * <p>`bg-card`（纯白）与 `<main>` 底色同一个 token ⇒ 选中 tab 与下方工作区同色。
+ * 未选中用基类 `bg-muted`（灰），由 `cn`/`twMerge` 在选中时换成 `bg-card`。
  */
-const PORTAL_TAB_ACTIVE_CLASS = 'border-x-border bg-background text-foreground';
+const PORTAL_TAB_ACTIVE_CLASS = 'border-x-border bg-card text-foreground';
 
 /**
  * 顶栏的门户三 Tab 切换器（首页 / 待办事项 / 消息中心）。

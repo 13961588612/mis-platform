@@ -21,6 +21,7 @@ import {
   FORM_STATUS_DISABLED,
   isValidFormCode,
   type FormDefinitionItem,
+  type FormUiHost,
   type UpsertFormDefinitionRequest,
   type WorkflowBindingType,
 } from '@/lib/api/form-definition';
@@ -57,9 +58,11 @@ export interface FormDefinitionDialogProps {
 
 const CODE_ERROR = '请选择已注册的表单组件';
 const CODE_PATTERN_ERROR = '请填写合法表单编码（大写字母开头，仅字母数字下划线）';
-const CODE_LOCAL_ERROR = '关联本地流程须选择已实现的前端组件';
+const CODE_LOCAL_ERROR = '关联本地流程须选择壳内组件，或改为远程 UI 并填写只读路径';
 const CUSTOM_CODE_VALUE = '__CUSTOM__';
 const NAME_ERROR = '请填写名称';
+const REMOTE_PATH_ERROR = '远程表单须填写只读路径（以 / 开头）';
+const REMOTE_APP_ERROR = '远程表单须填写所属应用（如 spm）';
 
 /** 在分类树中查找某 id 是否存在（编辑时判断当前分类是否仍在候选树里）。 */
 function treeHasId(nodes: CategoryTreeNode[], target: string): boolean {
@@ -110,6 +113,10 @@ export function FormDefinitionDialog({
   const [aiAgentId, setAiAgentId] = useState('');
   const [aiSkillId, setAiSkillId] = useState('');
   const [aiError, setAiError] = useState<string | null>(null);
+  const [uiHost, setUiHost] = useState<FormUiHost>('SHELL');
+  const [ownerApp, setOwnerApp] = useState('');
+  const [remoteViewPath, setRemoteViewPath] = useState('');
+  const [remoteError, setRemoteError] = useState<string | null>(null);
   const [agents, setAgents] = useState<AgentSummary[]>([]);
   const [agentSkills, setAgentSkills] = useState<Skill[]>([]);
   const [agentsLoading, setAgentsLoading] = useState(false);
@@ -133,6 +140,12 @@ export function FormDefinitionDialog({
       setExternalRef(initial.externalWorkflowRef ?? '');
       setAiAgentId(initial.aiAgentId ?? '');
       setAiSkillId(initial.aiSkillId ?? '');
+      const host = (initial.uiHost ?? 'SHELL').toUpperCase() === 'REMOTE' ? 'REMOTE' : 'SHELL';
+      setUiHost(
+        host === 'REMOTE' || isRemoteFormCode(initial.code) ? 'REMOTE' : 'SHELL',
+      );
+      setOwnerApp(initial.ownerApp ?? (isRemoteFormCode(initial.code) ? 'spm' : ''));
+      setRemoteViewPath(initial.remoteViewPath ?? '');
       setCustomCodeMode(
         !hasFormLoader(initial.code) && !isRemoteFormCode(initial.code),
       );
@@ -151,12 +164,16 @@ export function FormDefinitionDialog({
       setExternalRef('');
       setAiAgentId('');
       setAiSkillId('');
+      setUiHost('SHELL');
+      setOwnerApp('');
+      setRemoteViewPath('');
     }
     setTitleFieldOptions([]);
     setCodeError(null);
     setNameError(null);
     setWorkflowError(null);
     setAiError(null);
+    setRemoteError(null);
   }, [open, initial]);
 
   useEffect(() => {
@@ -254,11 +271,15 @@ export function FormDefinitionDialog({
   async function handleSubmit() {
     const trimmedName = name.trim();
     const trimmedCode = code.trim();
+    const effectiveHost: FormUiHost =
+      uiHost === 'REMOTE' || isRemoteFormCode(trimmedCode) ? 'REMOTE' : 'SHELL';
     let cErr: string | null = null;
     if (!trimmedCode) {
       cErr = CODE_ERROR;
-    } else if (hasFormLoader(trimmedCode) || isRemoteFormCode(trimmedCode)) {
-      cErr = null;
+    } else if (hasFormLoader(trimmedCode) || isRemoteFormCode(trimmedCode) || effectiveHost === 'REMOTE') {
+      cErr = isValidFormCode(trimmedCode) || hasFormLoader(trimmedCode) || isRemoteFormCode(trimmedCode)
+        ? null
+        : CODE_PATTERN_ERROR;
     } else if (bindingType === 'NONE' && isValidFormCode(trimmedCode)) {
       cErr = null;
     } else if (bindingType !== 'NONE') {
@@ -273,7 +294,8 @@ export function FormDefinitionDialog({
       if (!enabled) wErr = '关联本地流程前请先将表单设为启用';
       else if (!workflowDefId.trim()) wErr = '请选择本地流程定义';
     } else if (bindingType === 'EXTERNAL') {
-      if (!externalSystem.trim() || !externalRef.trim()) {
+      if (effectiveHost === 'REMOTE') wErr = '远程表单本期不支持 EXTERNAL';
+      else if (!externalSystem.trim() || !externalRef.trim()) {
         wErr = '请填写外部工作流系统与流程标识';
       }
     }
@@ -283,11 +305,17 @@ export function FormDefinitionDialog({
     if ((agent && !skill) || (!agent && skill)) {
       aErr = '自动填单须同时选择 Agent 和 Skill，或全部留空';
     }
+    let rErr: string | null = null;
+    if (effectiveHost === 'REMOTE') {
+      if (!ownerApp.trim()) rErr = REMOTE_APP_ERROR;
+      else if (!remoteViewPath.trim().startsWith('/')) rErr = REMOTE_PATH_ERROR;
+    }
     setCodeError(cErr);
     setNameError(nErr);
     setWorkflowError(wErr);
     setAiError(aErr);
-    if (cErr || nErr || wErr || aErr) return;
+    setRemoteError(rErr);
+    if (cErr || nErr || wErr || aErr || rErr) return;
 
     const baseConfig = isEdit && initial ? initial.config : '{}';
     const body: UpsertFormDefinitionRequest = {
@@ -306,6 +334,9 @@ export function FormDefinitionDialog({
       externalWorkflowRef: bindingType === 'EXTERNAL' ? externalRef.trim() : null,
       aiAgentId: agent || null,
       aiSkillId: skill || null,
+      uiHost: effectiveHost,
+      ownerApp: effectiveHost === 'REMOTE' ? ownerApp.trim() : null,
+      remoteViewPath: effectiveHost === 'REMOTE' ? remoteViewPath.trim() : null,
     };
 
     setSaving(true);
@@ -407,10 +438,73 @@ export function FormDefinitionDialog({
                     </p>
                   ) : (
                     <p className="text-xs text-muted-foreground">
-                      壳内组件从下拉选择；闭店退券等子应用选「远程子应用」或手填 formCode。纯表单才允许远程编码。
+                      壳内组件从下拉选择；子应用选「远程」或手填 formCode（ADR-023 允许远程绑 LOCAL）。
                     </p>
                   )}
                 </div>
+
+                <div className="space-y-1.5">
+                  <label htmlFor="fd-ui-host" className="block text-sm font-medium text-foreground">
+                    UI 宿主
+                  </label>
+                  <select
+                    id="fd-ui-host"
+                    aria-label="UI 宿主"
+                    value={uiHost}
+                    onChange={(e) => {
+                      const next = e.target.value === 'REMOTE' ? 'REMOTE' : 'SHELL';
+                      setUiHost(next);
+                      if (next === 'REMOTE' && !ownerApp.trim()) setOwnerApp('spm');
+                      if (remoteError) setRemoteError(null);
+                    }}
+                    className={selectClass}
+                  >
+                    <option value="SHELL">壳内组件（SHELL）</option>
+                    <option value="REMOTE">远程 micro-app（REMOTE）</option>
+                  </select>
+                </div>
+
+                {uiHost === 'REMOTE' || isRemoteFormCode(code) ? (
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                    <div className="space-y-1.5">
+                      <label htmlFor="fd-owner-app" className="block text-sm font-medium text-foreground">
+                        所属应用 *
+                      </label>
+                      <Input
+                        id="fd-owner-app"
+                        aria-label="所属应用"
+                        value={ownerApp}
+                        onChange={(e) => {
+                          setOwnerApp(e.target.value.trim());
+                          if (remoteError) setRemoteError(null);
+                        }}
+                        placeholder="spm"
+                      />
+                    </div>
+                    <div className="space-y-1.5 sm:col-span-2">
+                      <label htmlFor="fd-remote-path" className="block text-sm font-medium text-foreground">
+                        只读路径 *
+                      </label>
+                      <Input
+                        id="fd-remote-path"
+                        aria-label="只读路径"
+                        value={remoteViewPath}
+                        onChange={(e) => {
+                          setRemoteViewPath(e.target.value);
+                          if (remoteError) setRemoteError(null);
+                        }}
+                        placeholder="/forms/SPM_WF_DEMO/view/{recordId}?instanceId={instanceId}&mode=readonly"
+                      />
+                      {remoteError ? (
+                        <p className="text-xs text-destructive">{remoteError}</p>
+                      ) : (
+                        <p className="text-xs text-muted-foreground">
+                          占位符 {'{formCode}'} / {'{recordId}'} / {'{instanceId}'}；审批与回看共用此页。
+                        </p>
+                      )}
+                    </div>
+                  </div>
+                ) : null}
 
                 <div className="space-y-1.5">
                   <label htmlFor="fd-name" className="block text-sm font-medium text-foreground">

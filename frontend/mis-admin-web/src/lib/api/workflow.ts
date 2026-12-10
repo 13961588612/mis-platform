@@ -83,6 +83,8 @@ export interface WfInstance {
    * 门户「我发起的」默认不含（避免分页多传表单体）。
    */
   formData?: string | null;
+  /** 关联 form_record.id；远程嵌挂优先作 recordId。 */
+  formRecordId?: string | null;
 }
 
 /** 启动流程请求（对齐 BFF `POST /workflow/instances/start`）。 */

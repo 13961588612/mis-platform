@@ -136,6 +136,7 @@ public class FormDefinitionService {
         validateCategory(tenantId, req.categoryId());
         BindingSpec binding = resolveBinding(tenantId, req);
         AiFillSpec aiFill = resolveAiFill(req);
+        RemoteUiSpec remoteUi = resolveRemoteUi(req, binding.type());
 
         LocalDateTime now = LocalDateTime.now();
         FormDefinition f = new FormDefinition();
@@ -150,6 +151,7 @@ public class FormDefinitionService {
         f.setConfig(StringUtils.hasText(req.config()) ? req.config() : "{}");
         applyBinding(f, binding);
         applyAiFill(f, aiFill);
+        applyRemoteUi(f, remoteUi);
         f.setDeleted(0);
         f.setCreatedBy(operatorId);
         f.setCreatedAt(now);
@@ -170,6 +172,7 @@ public class FormDefinitionService {
         validateCategory(tenantId, req.categoryId());
         BindingSpec binding = resolveBinding(tenantId, req);
         AiFillSpec aiFill = resolveAiFill(req);
+        RemoteUiSpec remoteUi = resolveRemoteUi(req, binding.type());
 
         f.setCategoryId(req.categoryId());
         f.setName(req.name().trim());
@@ -179,6 +182,7 @@ public class FormDefinitionService {
         f.setConfig(StringUtils.hasText(req.config()) ? req.config() : "{}");
         applyBinding(f, binding);
         applyAiFill(f, aiFill);
+        applyRemoteUi(f, remoteUi);
         f.setUpdatedAt(LocalDateTime.now());
         formRepository.save(f);
     }
@@ -314,6 +318,9 @@ public class FormDefinitionService {
     private record AiFillSpec(String agentId, String skillId) {
     }
 
+    private record RemoteUiSpec(String uiHost, String ownerApp, String remoteViewPath) {
+    }
+
     /**
      * Agent 与 Skill 必须成对：都空=关闭辅助录入；只填一侧拒绝。
      */
@@ -333,6 +340,43 @@ public class FormDefinitionService {
     private static void applyAiFill(FormDefinition f, AiFillSpec spec) {
         f.setAiAgentId(spec.agentId());
         f.setAiSkillId(spec.skillId());
+    }
+
+    private static void applyRemoteUi(FormDefinition f, RemoteUiSpec spec) {
+        f.setUiHost(spec.uiHost());
+        f.setOwnerApp(spec.ownerApp());
+        f.setRemoteViewPath(spec.remoteViewPath());
+    }
+
+    /**
+     * ADR-023：REMOTE 须 ownerApp + remoteViewPath；远程本期不允许 EXTERNAL。
+     */
+    private static RemoteUiSpec resolveRemoteUi(UpsertFormDefinitionRequest req, String bindingType) {
+        String raw = StringUtils.hasText(req.uiHost())
+                ? req.uiHost().trim().toUpperCase()
+                : FormDefinition.UI_HOST_SHELL;
+        if (!FormDefinition.UI_HOST_SHELL.equals(raw) && !FormDefinition.UI_HOST_REMOTE.equals(raw)) {
+            throw new BusinessException(ResultCode.VALIDATION_ERROR, "uiHost 只能是 SHELL 或 REMOTE");
+        }
+        if (FormDefinition.UI_HOST_SHELL.equals(raw)) {
+            return new RemoteUiSpec(FormDefinition.UI_HOST_SHELL, null, null);
+        }
+        if (FormDefinition.BINDING_EXTERNAL.equals(bindingType)) {
+            throw new BusinessException(ResultCode.VALIDATION_ERROR,
+                    "远程表单本期不支持 EXTERNAL，请使用 NONE 或 LOCAL");
+        }
+        if (!StringUtils.hasText(req.ownerApp()) || !StringUtils.hasText(req.remoteViewPath())) {
+            throw new BusinessException(ResultCode.VALIDATION_ERROR,
+                    "远程表单必须填写所属应用（ownerApp）与只读路径（remoteViewPath）");
+        }
+        String path = req.remoteViewPath().trim();
+        if (!path.startsWith("/")) {
+            throw new BusinessException(ResultCode.VALIDATION_ERROR, "remoteViewPath 须以 / 开头");
+        }
+        return new RemoteUiSpec(
+                FormDefinition.UI_HOST_REMOTE,
+                req.ownerApp().trim(),
+                path);
     }
 
     private BindingSpec resolveBinding(Long tenantId, UpsertFormDefinitionRequest req) {
@@ -417,6 +461,9 @@ public class FormDefinitionService {
                 f.getExternalWorkflowRef(),
                 f.getAiAgentId(),
                 f.getAiSkillId(),
+                f.getUiHost() == null ? FormDefinition.UI_HOST_SHELL : f.getUiHost(),
+                f.getOwnerApp(),
+                f.getRemoteViewPath(),
                 f.getCreatedAt(), f.getUpdatedAt());
     }
 }

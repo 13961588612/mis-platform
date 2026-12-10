@@ -399,6 +399,8 @@ export function ProcessShell({
         <FormShell
           formCode={instance.startedFormCode}
           formData={detail.formData}
+          businessId={instance.formRecordId || instance.businessId}
+          instanceId={instance.id}
           onRetry={load}
         />
       ) : (

@@ -81,7 +81,7 @@ export function TabBar() {
   if (visibleTabs.length === 0) return null;
 
   return (
-    <div className="relative flex shrink-0 items-end border-b border-border bg-card">
+    <div className="relative flex shrink-0 items-end border-b border-border bg-muted">
       <button
         type="button"
         aria-label="向左滚动标签"
@@ -118,8 +118,8 @@ export function TabBar() {
               className={cn(
                 'group relative inline-flex h-9 shrink-0 items-center gap-1.5 rounded-t-md border border-b-0 px-2.5 text-[0.8125rem] transition',
                 active
-                  ? 'border-border bg-background text-foreground'
-                  : 'border-transparent text-muted-foreground hover:bg-accent hover:text-foreground',
+                  ? 'border-border bg-card text-foreground'
+                  : 'border-transparent bg-muted text-muted-foreground hover:bg-accent hover:text-foreground',
               )}
             >
               {tab.pinned ? (
@@ -143,7 +143,7 @@ export function TabBar() {
                   <X className="h-3 w-3" />
                 </span>
               ) : null}
-              {active ? <span className="absolute inset-x-0 -bottom-px h-px bg-background" /> : null}
+              {active ? <span className="absolute inset-x-0 -bottom-px h-px bg-card" /> : null}
             </button>
           );
         })}

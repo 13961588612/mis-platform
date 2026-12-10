@@ -8,9 +8,9 @@
  *    返回 null（连 tablist 容器都不在 DOM 里）；
  * 2. 三个 tab 均为「图标 + 文字」（断言 lucide 渲染出的真实 `svg[data-testid]`，
  *    不只断文本——断文本锁不住「图标被删」的回归）；
- * 3. **选中态观感**：选中 tab 的类含 `bg-background`，且**不含** `bg-card` / `bg-muted`
- *    （前者纯白接不上工作区，后者 93% 比工作区 95.5% 深一档会露色差）；
- *    未选中 tab 不含 `bg-background`；
+ * 3. **选中态观感**：选中 tab 的类含 `bg-card`，且**不含** `bg-muted` / `bg-background`
+ *    （选中白底与工作区同色；未选中灰底）；
+ *    未选中 tab 含 `bg-muted`、不含 `bg-card`；
  * 4. **两态盒模型类完全一致 ⇒ 切 tab 零跳动**（前两轮反复踩的坑）：
  *    把三个 tab 的 className 拆成 token 集合、剔除纯颜色类后**逐个判等**；
  *    并断言 `-mb-px` 挂在容器上（常量）而不是 per-tab（「只有 active 带 −mb-px」
@@ -60,7 +60,14 @@ function classesOf(el: Element): Set<string> {
 }
 
 /** 允许两态不同的**纯颜色** token（都不影响盒模型）。 */
-const COLOR_ONLY_TOKENS = ['bg-background', 'text-primary', 'text-foreground', 'border-x-border', 'border-x-transparent'];
+const COLOR_ONLY_TOKENS = [
+  'bg-card',
+  'bg-muted',
+  'text-primary',
+  'text-foreground',
+  'border-x-border',
+  'border-x-transparent',
+];
 
 describe('PortalTabSwitcher 顶栏门户三 Tab', () => {
   beforeEach(() => {
@@ -109,21 +116,20 @@ describe('PortalTabSwitcher 顶栏门户三 Tab', () => {
     }
   });
 
-  it('选中 tab 含 bg-background，且不含 bg-card / bg-muted', () => {
+  it('选中 tab 含 bg-card，未选中含 bg-muted', () => {
     renderAt('/portal');
     const home = screen.getByRole('tab', { name: '首页' });
     const todo = screen.getByRole('tab', { name: '待办事项' });
 
     const activeCls = classesOf(home);
-    expect(activeCls.has('bg-background')).toBe(true);
-    expect(activeCls.has('bg-card')).toBe(false);
+    expect(activeCls.has('bg-card')).toBe(true);
     expect(activeCls.has('bg-muted')).toBe(false);
+    expect(activeCls.has('bg-background')).toBe(false);
 
-    // 未选中态不带工作区底色（其余背景只出现在 hover 变体上）。
     const inactiveCls = classesOf(todo);
-    expect(inactiveCls.has('bg-background')).toBe(false);
+    expect(inactiveCls.has('bg-muted')).toBe(true);
     expect(inactiveCls.has('bg-card')).toBe(false);
-    expect(inactiveCls.has('bg-muted')).toBe(false);
+    expect(inactiveCls.has('bg-background')).toBe(false);
 
     // 选中态的边框色必须**由 tailwind-merge 真正覆盖**基类：否则 `border-x-transparent`
     // 与 `border-x-border` 共存，胜负取决于 CSS 源码顺序而不是类顺序（不可控）。
@@ -204,8 +210,9 @@ describe('PortalTabSwitcher 顶栏门户三 Tab', () => {
     expect(screen.getByRole('tab', { name: '消息中心' }).getAttribute('aria-selected')).toBe('true');
     expect(screen.getByRole('tab', { name: '首页' }).getAttribute('aria-selected')).toBe('false');
     expect(screen.getByRole('tab', { name: '待办事项' }).getAttribute('aria-selected')).toBe('false');
-    expect(classesOf(screen.getByRole('tab', { name: '消息中心' })).has('bg-background')).toBe(true);
-    expect(classesOf(screen.getByRole('tab', { name: '首页' })).has('bg-background')).toBe(false);
+    expect(classesOf(screen.getByRole('tab', { name: '消息中心' })).has('bg-card')).toBe(true);
+    expect(classesOf(screen.getByRole('tab', { name: '首页' })).has('bg-card')).toBe(false);
+    expect(classesOf(screen.getByRole('tab', { name: '首页' })).has('bg-muted')).toBe(true);
   });
 
   it('手写 tab 语义齐全：tablist + tab + aria-selected + aria-controls', () => {

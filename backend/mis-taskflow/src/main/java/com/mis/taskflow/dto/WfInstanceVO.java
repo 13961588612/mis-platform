@@ -10,6 +10,7 @@ import java.time.LocalDateTime;
  *                {@code null} = 平台级。末尾追加。
  * @param formData 发起时提交的表单 JSON；仅 {@code includeFormData=true} 时填充，
  *                 默认列表为 {@code null}，避免门户分页多传表单体。
+ * @param formRecordId 关联 {@code form_record.id}；单据发起时写入；远程嵌挂优先用此作 recordId。
  */
 public record WfInstanceVO(
         String id,
@@ -31,6 +32,7 @@ public record WfInstanceVO(
         LocalDateTime completedAt,
         String appCode,
         String title,
-        String formData
+        String formData,
+        String formRecordId
 ) {
 }

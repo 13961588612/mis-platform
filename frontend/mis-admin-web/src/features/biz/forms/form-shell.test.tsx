@@ -17,6 +17,34 @@ import { __setFormLoadersForTest, hasFormLoader, loadFormEntry } from './forms/f
 import { __resetRegistryForTest, registerForms, resolveForm } from './registry';
 import type { FormComponent, FormFieldSchema, FormProps } from './types';
 
+vi.mock('@micro-zoe/micro-app', () => ({
+  default: { forceSetData: vi.fn(), router: { push: vi.fn() } },
+}));
+
+vi.mock('@/lib/api/form-definition', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/lib/api/form-definition')>();
+  return {
+    ...actual,
+    getFormDefinitionByCode: vi.fn(async (code: string) => ({
+      id: '1',
+      tenantId: '1',
+      categoryId: null,
+      code,
+      name: code,
+      description: null,
+      status: 'ENABLED',
+      sortOrder: 0,
+      config: '{}',
+      workflowBindingType: 'LOCAL',
+      uiHost: 'SHELL',
+      ownerApp: null,
+      remoteViewPath: null,
+      createdAt: null,
+      updatedAt: null,
+    })),
+  };
+});
+
 const SPY_FIELDS: FormFieldSchema[] = [
   { key: 'orderNo', label: '采购单号' },
   { key: 'amount', label: '申请金额', type: 'number', unit: '元' },

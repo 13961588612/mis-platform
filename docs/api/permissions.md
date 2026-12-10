@@ -284,6 +284,8 @@ Copilot 附件上传：`POST /api/v1/agent-ops/files/upload`（sys_api **93239**
 | `spm:coupon:close-cleanup:edit` | 按钮 96042 | 新建/保存；POST/PUT `/api/v1/spm/coupon/**`（**96112–96113**） |
 | `spm:coupon:close-cleanup:audit` | 按钮 96043 | 审核；`POST .../coupon/shop-close-cleanup/*/audit`（**96111**） |
 | `spm:coupon:close-cleanup:delete` | 按钮 96044 | 删除；`DELETE /api/v1/spm/coupon/**`（**96114**） |
+| `spm:wf-demo:view` | 菜单 96045（V194） | ADR-023 流程嵌挂演示列表/只读；绑 form-records 读 + form-definitions/code |
+| `spm:wf-demo:edit` | 按钮 96046（V194） | 演示单新建/保存/发起；绑 form-records 写与 start-process |
 | （辅助填单读注册） | 菜单 96041 另绑 **95126** | `GET /api/v1/form-definitions/code/{code}`（V191）；显隐另需 `ai:skill:{skill}:run` |
 
 V179 起取消 `/api/v1/spm/**` 四方法 **authOnly** 通配（96091–96094 已停用）。V180 增加闭店退券分码。仅内网改由 BFF `mis.access.apps.spm`（Host 白名单）。与 `spm-report` 智能体、老 `mis.bff.smp` 无关。

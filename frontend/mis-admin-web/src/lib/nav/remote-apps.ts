@@ -21,6 +21,32 @@ function withAppBasePrefix(entry: string): string {
   return trimmed.startsWith('/') ? `${base}${trimmed}` : `${base}/${trimmed}`;
 }
 
+/**
+ * 壳用局域网 IP 打开（如 OA 回跳 http://10.x.x.x:5174）时，把子应用入口里的
+ * localhost/127.0.0.1 改成同一 hostname，避免跨机「客户端本机」或多余 CORS 摩擦。
+ */
+function alignEntryHost(entry: string): string {
+  if (typeof window === 'undefined') return entry;
+  try {
+    const u = new URL(entry, window.location.origin);
+    const pageHost = window.location.hostname;
+    const local = u.hostname === 'localhost' || u.hostname === '127.0.0.1';
+    const pageLocal = pageHost === 'localhost' || pageHost === '127.0.0.1';
+    if (local && !pageLocal) {
+      u.hostname = pageHost;
+      return u.toString();
+    }
+  } catch {
+    // ignore
+  }
+  return entry;
+}
+
+/** 规范化 mfe HTML 入口 URL（前缀 + 局域网 host 对齐）。 */
+function normalizeRemoteEntryUrl(raw: string): string {
+  return alignEntryHost(withAppBasePrefix(raw));
+}
+
 const registry = new Map<string, RemoteAppMeta>();
 let version = 0;
 const listeners = new Set<() => void>();
@@ -50,7 +76,7 @@ export function registerRemoteApps(apps: AppItem[]) {
     if (a.runtime !== 'remote') continue;
     const raw = (a.entry ?? DEV_ENTRY[a.code])?.trim();
     if (!raw) continue;
-    const entry = withAppBasePrefix(raw);
+    const entry = normalizeRemoteEntryUrl(raw);
     const next: RemoteAppMeta = {
       code: a.code,
       title: a.name,
@@ -70,7 +96,7 @@ export function getRemoteApp(code: string): RemoteAppMeta | undefined {
   const hit = registry.get(code);
   if (hit) return hit;
   const entry = DEV_ENTRY[code];
-  if (entry) return { code, title: code, icon: 'Globe', entry: withAppBasePrefix(entry) };
+  if (entry) return { code, title: code, icon: 'Globe', entry: normalizeRemoteEntryUrl(entry) };
   return undefined;
 }
 

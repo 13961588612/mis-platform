@@ -19,6 +19,34 @@ import { __resetRegistryForTest, registerForms } from '@/features/biz/forms/regi
 import { __setFormLoadersForTest } from '@/features/biz/forms/forms/form-loaders';
 import type { FormComponent } from '@/features/biz/forms/types';
 
+vi.mock('@micro-zoe/micro-app', () => ({
+  default: { forceSetData: vi.fn(), router: { push: vi.fn() } },
+}));
+
+vi.mock('@/lib/api/form-definition', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/lib/api/form-definition')>();
+  return {
+    ...actual,
+    getFormDefinitionByCode: vi.fn(async (code: string) => ({
+      id: '1',
+      tenantId: '1',
+      categoryId: null,
+      code,
+      name: code,
+      description: null,
+      status: 'ENABLED',
+      sortOrder: 0,
+      config: '{}',
+      workflowBindingType: 'LOCAL',
+      uiHost: 'SHELL',
+      ownerApp: null,
+      remoteViewPath: null,
+      createdAt: null,
+      updatedAt: null,
+    })),
+  };
+});
+
 vi.mock('@/lib/api/workflow', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/lib/api/workflow')>();
   return {
@@ -149,6 +177,11 @@ function LocationProbe({ sink }: { sink: { current: Location | null } }) {
 
 describe('ProcessShell', () => {
   beforeEach(() => {
+    // 其它单测可能把 loaders 清空；此处恢复 PUR_FORM，避免串测假失败
+    __setFormLoadersForTest({
+      PUR_FORM: async () => [(await import('@/features/biz/forms/forms/pur-form')).purFormEntry],
+    });
+    __resetRegistryForTest();
     vi.mocked(workflowApi.fetchProcessDetail).mockResolvedValue(baseDetail);
     vi.mocked(tasksApi.fetchMyTasks).mockResolvedValue({ page: 1, size: 20, total: 0, list: [] });
     // 审批动作走 api.post（axios），给个 code=0 的成功响应
