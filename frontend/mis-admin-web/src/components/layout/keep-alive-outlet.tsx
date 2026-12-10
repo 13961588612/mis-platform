@@ -501,7 +501,7 @@ export function KeepAliveOutlet() {
             key={path}
             className={cn(
               // 铺满主区；overflow-auto 作为无内部滚动区页面的兜底（有内部 overflow-auto 时优先滚内层）
-              // bg-card：与选中 Tab / 主区同色，避免透明页透出 Keep-alive 下层
+              // bg-card：与主区同色，避免透明页透出 Keep-alive 下层
               'absolute inset-0 min-h-0 flex-col overflow-auto bg-card',
               // inactive 用 hidden（display:none）：仅 invisible 时 ReactFlow 高 z-index 节点仍可能透到前台 Tab
               isActive ? 'z-10 flex' : 'pointer-events-none z-0 hidden',

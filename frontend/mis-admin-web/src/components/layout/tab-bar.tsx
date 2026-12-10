@@ -81,23 +81,27 @@ export function TabBar() {
   if (visibleTabs.length === 0) return null;
 
   return (
-    <div className="relative flex shrink-0 items-end border-b border-border bg-muted">
-      <button
-        type="button"
-        aria-label="向左滚动标签"
-        disabled={!canLeft}
-        onClick={() => scrollBy(-SCROLL_STEP)}
-        className={cn(
-          'mb-0 flex h-9 w-8 shrink-0 items-end justify-center pb-2 text-muted-foreground transition',
-          canLeft ? 'hover:text-foreground' : 'pointer-events-none opacity-0',
-        )}
-      >
-        <ChevronLeft className="h-4 w-4" />
-      </button>
+    <div className="relative flex shrink-0 items-end bg-muted">
+      {/* 底边分割线铺满栏宽；选中 tab 用自身底色盖住脚下 1px，与下方 bg-card 面板连上。 */}
+      <div className="pointer-events-none absolute inset-x-0 bottom-0 z-0 h-px bg-border" />
+
+      {canLeft ? (
+        <button
+          type="button"
+          aria-label="向左滚动标签"
+          onClick={() => scrollBy(-SCROLL_STEP)}
+          className="relative z-10 mb-0 flex h-9 w-8 shrink-0 items-end justify-center pb-2 text-muted-foreground transition hover:text-foreground"
+        >
+          <ChevronLeft className="h-4 w-4" />
+        </button>
+      ) : null}
 
       <div
         ref={scrollerRef}
-        className="flex min-w-0 flex-1 items-end gap-0.5 overflow-x-auto overflow-y-hidden pt-2 [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden"
+        className={cn(
+          'relative z-10 flex min-w-0 flex-1 items-end gap-0.5 overflow-x-auto pt-2 pb-px pl-3 [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden',
+          canLeft && 'pl-0',
+        )}
       >
         {visibleTabs.map((tab) => {
           const active = tab.id === activeId;
@@ -118,7 +122,7 @@ export function TabBar() {
               className={cn(
                 'group relative inline-flex h-9 shrink-0 items-center gap-1.5 rounded-t-md border border-b-0 px-2.5 text-[0.8125rem] transition',
                 active
-                  ? 'border-border bg-card text-foreground'
+                  ? 'z-[1] border-border bg-card text-foreground'
                   : 'border-transparent bg-muted text-muted-foreground hover:bg-accent hover:text-foreground',
               )}
             >
@@ -143,24 +147,24 @@ export function TabBar() {
                   <X className="h-3 w-3" />
                 </span>
               ) : null}
-              {active ? <span className="absolute inset-x-0 -bottom-px h-px bg-card" /> : null}
+              {active ? (
+                <span className="pointer-events-none absolute inset-x-[-1px] bottom-[-1px] z-[1] h-px bg-card" />
+              ) : null}
             </button>
           );
         })}
       </div>
 
-      <button
-        type="button"
-        aria-label="向右滚动标签"
-        disabled={!canRight}
-        onClick={() => scrollBy(SCROLL_STEP)}
-        className={cn(
-          'mb-0 flex h-9 w-8 shrink-0 items-end justify-center pb-2 text-muted-foreground transition',
-          canRight ? 'hover:text-foreground' : 'pointer-events-none opacity-0',
-        )}
-      >
-        <ChevronRight className="h-4 w-4" />
-      </button>
+      {canRight ? (
+        <button
+          type="button"
+          aria-label="向右滚动标签"
+          onClick={() => scrollBy(SCROLL_STEP)}
+          className="relative z-10 mb-0 flex h-9 w-8 shrink-0 items-end justify-center pb-2 text-muted-foreground transition hover:text-foreground"
+        >
+          <ChevronRight className="h-4 w-4" />
+        </button>
+      ) : null}
 
       {menu ? (
         <>

@@ -32,29 +32,11 @@ const PORTAL_TABS: ReadonlyArray<{
 /**
  * 顶栏 tab 条的容器类。
  *
- * <p><b>「与工作区相连」是怎么实现的</b>（选中 tab 要贯穿 header 的 1px `border-b`）：
- * <ul>
- *   <li>header 是 `h-14`（3.5rem × 16px/rem = **56px**）且 Tailwind preflight 把
- *       `box-sizing` 设为 `border-box` ⇒ 56px **含**那条 1px `border-b`；
- *       故 header **内容盒高 = 56 − 1 = 55px**，也就是单行 flex line 的 cross size。</li>
- *   <li>本容器是 header 的 flex item，`height: auto` 且 `align-self: stretch`（`self-stretch`
- *       覆盖 header 的 `items-center`），且交叉轴 margin 都不是 `auto` ⇒ stretch 生效：
- *       used **outer** cross size = line cross size = 55px。
- *       outer = border box + margin-top(0) + margin-bottom(−1px)
- *       ⇒ border box 高 = 55 − (0 + (−1)) = **56px**；
- *       margin box 起始边对齐 line 起始边 ⇒ border box 恰好占 **y = 0…56**。</li>
- *   <li>header 的 `border-b` 占 y = 55…56，正好被这 56px 完整压住。绘制顺序上，
- *       父元素自身边框在**第 1 步**、普通流后代在**第 3 步**（CSS 2.1 Appendix E），
- *       子元素**画在父边框之上**；且 header 无 `overflow: hidden` ⇒ 不裁剪。
- *       于是选中 tab 的 `bg-card` 白一路盖过 header 边框、接到下方
- *       `<main>` 的 `bg-card` 白，视觉上连成一体。</li>
- *   <li>顶边不溢出：border box 顶边 = 0，与 header 内容盒顶边齐平，不会探出顶栏上方。</li>
- * </ul>
- *
- * <p>🔴 `-mb-px` 挂在**容器**上（不随选中态变化），而不是像上一轮那样挂在 active tab 上
- * ——「只有 active 带 −1px 外边距」正是当初切换 tab 跳 2px 的根因，这里从结构上排除。
+ * <p>只 `self-stretch` 到 header 内容盒（56px − 1px `border-b` = 55px），<b>不再</b>
+ * 用容器 `-mb-px` 把三个按钮都压到灰线上——未选中白底会把 header 底边盖掉。
+ * 选中项用自身伪元素盖住脚下那 1px，未选中处灰线保持连续。
  */
-const PORTAL_TAB_LIST_CLASS = 'flex shrink-0 items-stretch self-stretch -mb-px';
+const PORTAL_TAB_LIST_CLASS = 'flex shrink-0 items-stretch self-stretch';
 
 /**
  * 单个顶栏 tab 的**基类**：影响盒模型的类**全部**写在这里，两态共享。
@@ -62,27 +44,25 @@ const PORTAL_TAB_LIST_CLASS = 'flex shrink-0 items-stretch self-stretch -mb-px';
  * <p><b>两态盒高推导（可复算）</b>：rem 基准 = 浏览器默认根字号 **16px**
  * （本项目 `tailwind.config.ts` 未覆写 `spacing` / `borderWidth`，用 Tailwind 默认刻度）。
  * <ol>
- *   <li>容器 border box 高 = **56px**（推导见 {@link PORTAL_TAB_LIST_CLASS}：
- *       header 内容盒 55px + `self-stretch` 后 −1px 外边距换来的 1px 压盖）。
- *       容器自身**无 padding、无 border** ⇒ 内容盒高也是 56px。</li>
- *   <li>tab 的 `h-full` = 100% × 56px = **56px**，两态恒等（不随选中态变化）。
+ *   <li>容器 border box 高 = header 内容盒 **55px**（见 {@link PORTAL_TAB_LIST_CLASS}）。
+ *       容器自身**无 padding、无 border** ⇒ 内容盒高也是 55px。</li>
+ *   <li>tab 的 `h-full` = 100% × 55px = **55px**，两态恒等（不随选中态变化）。
  *       又 `box-sizing: border-box` ⇒ padding / border-width **不会**改变这个外框高。</li>
  *   <li>内容行高 C：`text-[13px]` 13px × body 继承的 `line-height: 1.6`
  *       （`src/styles/globals.css` 的 `body`） = **20.8px**。</li>
  *   <li>`py-2` = 0.5rem = 8px <b>每边</b> ⇒ 上下合计 **16px**（不是 8px）。</li>
  *   <li>上下 border-width：`border-x` 只给左右各 1px，上下恒为 **0**（Tailwind preflight
  *       把 `border-width` 归零，本类不开 `border`/`border-y`）⇒ 合计 **0px**。</li>
- *   <li>校验：C 20.8 + py 16 + 上下 border 0 = 36.8px，剩余 56 − 36.8 = **19.2px**
- *       由 `items-center` 上下均分（各 9.6px）。两态数值完全相同。</li>
+ *   <li>校验：C 20.8 + py 16 + 上下 border 0 = 36.8px，剩余 55 − 36.8 = **18.2px**
+ *       由 `items-center` 上下均分（各 9.1px）。两态数值完全相同。</li>
  * </ol>
  *
  * <p><b>两态零跳动的三条保证</b>：
  * <ul>
  *   <li>高度来源唯一 = `h-full`（父容器确定高），padding/border/字号都不影响外框；</li>
- *   <li>active 变体 {@link PORTAL_TAB_ACTIVE_CLASS} 只含**颜色**类
- *       （`border-x-border` / `bg-card` / `text-foreground`），
+ *   <li>active 变体 {@link PORTAL_TAB_ACTIVE_CLASS} 只含颜色 / 伪元素，
  *       不含任何 `margin` / `padding` / `border-*-width` / `h-*` / `text-[*px]`；</li>
- *   <li>压盖用的 `-mb-px` 在容器上，是常量。</li>
+ *   <li>按钮本身不带 `-mb-px`，避免切 tab 时盒高变化。</li>
  * </ul>
  * ⇒ 切换 tab 时文字与色块上下左右**零位移**（这正是前两轮反复踩的坑）。
  *
@@ -100,15 +80,16 @@ const PORTAL_TAB_LIST_CLASS = 'flex shrink-0 items-stretch self-stretch -mb-px';
  * 普通 `button` + 手写 `role="tab"` 语义，数据源唯一 = {@link usePortalTabStore}。
  */
 const PORTAL_TAB_CLASS =
-  'inline-flex h-full shrink-0 items-center gap-1.5 rounded-t border-x border-x-transparent bg-muted px-3.5 py-2 text-[13px] font-medium text-primary transition-colors hover:bg-accent hover:text-foreground';
+  'relative inline-flex h-full shrink-0 items-center gap-1.5 rounded-t border-x border-x-transparent bg-card px-3.5 py-2 text-[13px] font-medium text-primary transition-colors hover:bg-accent hover:text-foreground';
 
 /**
- * 顶栏 tab 的**选中态**变体：只改颜色，不改任何影响盒模型的声明。
+ * 顶栏 tab 的**选中态**变体：只改颜色 / 伪元素，不改按钮盒模型。
  *
- * <p>`bg-card`（纯白）与 `<main>` 底色同一个 token ⇒ 选中 tab 与下方工作区同色。
- * 未选中用基类 `bg-muted`（灰），由 `cn`/`twMerge` 在选中时换成 `bg-card`。
+ * <p>未选中 `bg-card`（白），选中 `bg-muted`（灰）。`after` 盖住脚下 header 的 1px
+ * 底边，未选中处灰线不被白底挡住。下方面板颜色不跟 tab 走。
  */
-const PORTAL_TAB_ACTIVE_CLASS = 'border-x-border bg-card text-foreground';
+const PORTAL_TAB_ACTIVE_CLASS =
+  'z-[1] border-x-border bg-muted text-foreground after:absolute after:inset-x-0 after:-bottom-px after:h-px after:bg-muted';
 
 /**
  * 顶栏的门户三 Tab 切换器（首页 / 待办事项 / 消息中心）。

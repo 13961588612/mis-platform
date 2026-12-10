@@ -223,7 +223,7 @@ describe('PortalPage 三 Tab 容器', () => {
   //   （`bg-card` 栏 / `bg-muted` 药丸 / `h-auto` / `-mb-px`…），DOM 已不在本页，
   //   在本文件里只能断言到「全都没有」——那退化成了空断言。其等价（且更强）的断言
   //   **整体迁移**到 `components/layout/__tests__/portal-tab-switcher.test.tsx`
-  //   （三个 tab 的图标 svg、`bg-card` 选中态、两态盒模型 token 逐一判等、
+  //   （三个 tab 的图标 svg、选中灰底 `bg-muted`、两态盒模型 token 逐一判等、
   //   无关闭按钮），故此处**删除**，不是「删了事」。
   // ---------------------------------------------------------------------
   it('PortalPage 自身不再渲染门户 tab 条（tab 唯一来源在顶栏）', async () => {

@@ -12,7 +12,7 @@
  * 5. ② APP 切换按钮文案为「切换APP」；下拉打开后每组**两列**（容器含 `grid-cols-2`），
  *    分组标题仍独占一行；
  * 6. ③ 门户三 Tab **仅** `/portal` 渲染：门户页能查到三个 `role="tab"`，
- *    非门户页一个都查不到；且选中 tab 含 `bg-card`、不含 `bg-muted`/`bg-background`。
+ *    非门户页一个都查不到；且选中 tab 含 `bg-muted`、不含 `bg-card`/`bg-background`。
  *
  * mock 范式（对齐 `portal-page.smoke.test.tsx` / `router.test.tsx`）：
  * - `next-themes` 显式 mock；
@@ -212,15 +212,15 @@ describe('AppLayout 仅 /portal 隐藏左栏', () => {
     expect(groupTitle).not.toBe(grid);
   });
 
-  it('③ 顶栏门户三 Tab 仅 /portal 渲染，且选中态为 bg-card', async () => {
+  it('③ 顶栏门户三 Tab 仅 /portal 渲染，且选中态为 bg-muted', async () => {
     renderAt('/portal');
     expect(await screen.findByRole('tab', { name: '首页' })).toBeTruthy();
     expect(screen.getByRole('tab', { name: '待办事项' })).toBeTruthy();
     expect(screen.getByRole('tab', { name: '消息中心' })).toBeTruthy();
 
     const activeCls = classesOf(screen.getByRole('tab', { name: '首页' }));
-    expect(activeCls.has('bg-card')).toBe(true);
-    expect(activeCls.has('bg-muted')).toBe(false);
+    expect(activeCls.has('bg-muted')).toBe(true);
+    expect(activeCls.has('bg-card')).toBe(false);
     expect(activeCls.has('bg-background')).toBe(false);
 
     cleanup();
@@ -239,7 +239,8 @@ describe('AppLayout 仅 /portal 隐藏左栏', () => {
     fireEvent.click(await screen.findByRole('tab', { name: '待办事项' }));
     expect(usePortalTabStore.getState().activeTab).toBe('todo');
     expect(screen.getByRole('tab', { name: '待办事项' }).getAttribute('aria-selected')).toBe('true');
-    expect(classesOf(screen.getByRole('tab', { name: '待办事项' })).has('bg-card')).toBe(true);
-    expect(classesOf(screen.getByRole('tab', { name: '首页' })).has('bg-card')).toBe(false);
+    expect(classesOf(screen.getByRole('tab', { name: '待办事项' })).has('bg-muted')).toBe(true);
+    expect(classesOf(screen.getByRole('tab', { name: '首页' })).has('bg-muted')).toBe(false);
+    expect(classesOf(screen.getByRole('tab', { name: '首页' })).has('bg-card')).toBe(true);
   });
 });

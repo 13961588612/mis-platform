@@ -8,13 +8,12 @@
  *    返回 null（连 tablist 容器都不在 DOM 里）；
  * 2. 三个 tab 均为「图标 + 文字」（断言 lucide 渲染出的真实 `svg[data-testid]`，
  *    不只断文本——断文本锁不住「图标被删」的回归）；
- * 3. **选中态观感**：选中 tab 的类含 `bg-card`，且**不含** `bg-muted` / `bg-background`
- *    （选中白底与工作区同色；未选中灰底）；
- *    未选中 tab 含 `bg-muted`、不含 `bg-card`；
+ * 3. **选中态观感**：选中 tab 含 `bg-muted`，且不含 `bg-card` / `bg-background`
+ *    （未选中白底、选中灰底；面板颜色不跟 tab 走）；
+ *    未选中 tab 含 `bg-card`、不含 `bg-muted`；
  * 4. **两态盒模型类完全一致 ⇒ 切 tab 零跳动**（前两轮反复踩的坑）：
  *    把三个 tab 的 className 拆成 token 集合、剔除纯颜色类后**逐个判等**；
- *    并断言 `-mb-px` 挂在容器上（常量）而不是 per-tab（「只有 active 带 −mb-px」
- *    正是当初跳 2px 的根因）；
+ *    容器与按钮都不带 `-mb-px`（未选中不能压住 header 底边灰线）；
  * 5. **无关闭按钮**（门户三 Tab 常驻，不提供关闭语义）；
  * 6. 点击 tab → `usePortalTabStore.activeTab` 变化；且**不发生路由跳转**（三 Tab 不进 URL）；
  * 7. 外部 `setActiveTab` 也能驱动顶栏选中态（`aria-selected`）——数据源唯一 = store；
@@ -67,6 +66,12 @@ const COLOR_ONLY_TOKENS = [
   'text-foreground',
   'border-x-border',
   'border-x-transparent',
+  'z-[1]',
+  'after:absolute',
+  'after:inset-x-0',
+  'after:-bottom-px',
+  'after:h-px',
+  'after:bg-muted',
 ];
 
 describe('PortalTabSwitcher 顶栏门户三 Tab', () => {
@@ -116,19 +121,19 @@ describe('PortalTabSwitcher 顶栏门户三 Tab', () => {
     }
   });
 
-  it('选中 tab 含 bg-card，未选中含 bg-muted', () => {
+  it('选中 tab 含 bg-muted，未选中含 bg-card', () => {
     renderAt('/portal');
     const home = screen.getByRole('tab', { name: '首页' });
     const todo = screen.getByRole('tab', { name: '待办事项' });
 
     const activeCls = classesOf(home);
-    expect(activeCls.has('bg-card')).toBe(true);
-    expect(activeCls.has('bg-muted')).toBe(false);
+    expect(activeCls.has('bg-muted')).toBe(true);
+    expect(activeCls.has('bg-card')).toBe(false);
     expect(activeCls.has('bg-background')).toBe(false);
 
     const inactiveCls = classesOf(todo);
-    expect(inactiveCls.has('bg-muted')).toBe(true);
-    expect(inactiveCls.has('bg-card')).toBe(false);
+    expect(inactiveCls.has('bg-card')).toBe(true);
+    expect(inactiveCls.has('bg-muted')).toBe(false);
     expect(inactiveCls.has('bg-background')).toBe(false);
 
     // 选中态的边框色必须**由 tailwind-merge 真正覆盖**基类：否则 `border-x-transparent`
@@ -137,6 +142,9 @@ describe('PortalTabSwitcher 顶栏门户三 Tab', () => {
     expect(activeCls.has('border-x-transparent')).toBe(false);
     expect(inactiveCls.has('border-x-transparent')).toBe(true);
     expect(inactiveCls.has('border-x-border')).toBe(false);
+
+    expect(activeCls.has('after:-bottom-px')).toBe(true);
+    expect(inactiveCls.has('after:-bottom-px')).toBe(false);
   });
 
   it('两态盒模型类完全一致（防「切 tab 跳动」回归）+ 无关闭按钮', () => {
@@ -167,18 +175,18 @@ describe('PortalTabSwitcher 顶栏门户三 Tab', () => {
       expect(cls.has('border-x')).toBe(true);
       expect(cls.has('border')).toBe(false);
       expect(cls.has('border-b')).toBe(false);
-      // 🔴 压盖 header border-b 的 -mb-px 必须只在**容器**上（常量），不能 per-tab。
+      // 按钮本身不带 -mb-px：未选中白底不能压住 header 底边灰线。
       expect(cls.has('-mb-px')).toBe(false);
       expect(cls.has('mb-px')).toBe(false);
       // 无关闭按钮：tab 内不渲染任何嵌套 button。
       expect(tab.querySelector('button')).toBeNull();
     }
 
-    // 容器：竖向撑满 header（self-stretch）+ 负外边距压盖 header 的 1px border-b。
+    // 容器：竖向撑满 header 内容盒，不向下压盖 1px border-b。
     const list = screen.getByTestId('portal-tab-switcher');
     const listCls = classesOf(list);
     expect(listCls.has('self-stretch')).toBe(true);
-    expect(listCls.has('-mb-px')).toBe(true);
+    expect(listCls.has('-mb-px')).toBe(false);
     expect(listCls.has('items-stretch')).toBe(true);
   });
 
@@ -210,9 +218,9 @@ describe('PortalTabSwitcher 顶栏门户三 Tab', () => {
     expect(screen.getByRole('tab', { name: '消息中心' }).getAttribute('aria-selected')).toBe('true');
     expect(screen.getByRole('tab', { name: '首页' }).getAttribute('aria-selected')).toBe('false');
     expect(screen.getByRole('tab', { name: '待办事项' }).getAttribute('aria-selected')).toBe('false');
-    expect(classesOf(screen.getByRole('tab', { name: '消息中心' })).has('bg-card')).toBe(true);
-    expect(classesOf(screen.getByRole('tab', { name: '首页' })).has('bg-card')).toBe(false);
-    expect(classesOf(screen.getByRole('tab', { name: '首页' })).has('bg-muted')).toBe(true);
+    expect(classesOf(screen.getByRole('tab', { name: '消息中心' })).has('bg-muted')).toBe(true);
+    expect(classesOf(screen.getByRole('tab', { name: '首页' })).has('bg-muted')).toBe(false);
+    expect(classesOf(screen.getByRole('tab', { name: '首页' })).has('bg-card')).toBe(true);
   });
 
   it('手写 tab 语义齐全：tablist + tab + aria-selected + aria-controls', () => {
