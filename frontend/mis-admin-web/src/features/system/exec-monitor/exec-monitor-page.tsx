@@ -2,7 +2,6 @@ import { useCallback, useEffect, useState } from 'react';
 import { PageHeader } from '@/components/common/page-header';
 import { Button } from '@/components/ui/button';
 import {
-  backfillCip,
   fetchCipGaps,
   fetchExecTasks,
   forceArchiveExecTask,
@@ -39,6 +38,23 @@ const GAP_KIND: Record<string, string> = {
   UPDATE_MISSING: '本地已处理',
 };
 
+/** 按缺口类型给出可操作的处理建议（展示用，不替代后端 blockReason）。 */
+function gapAdvice(g: Pick<CipGap, 'kind' | 'canPush' | 'blockReason'>): string {
+  if (g.blockReason?.trim()) return g.blockReason.trim();
+  switch (g.kind) {
+    case 'NO_PHONE':
+      return '在用户管理为审批人补全与 OA 一致的手机号，再点「补传」。';
+    case 'RECEIVE_MISSING':
+      return g.canPush
+        ? 'OA 侧尚无该待办或推送失败，可点「补传」重新 receive；仍失败请核对 CIP register-code / REST 账号与 OA 合并开关。'
+        : '当前不可补传，请先处理阻断原因。';
+    case 'UPDATE_MISSING':
+      return '本地已办结但 OA 未同步办结态。不允许再补推待办；可在下方 CIP 任务中查看 update 失败原因，必要时「放弃推 OA」。';
+    default:
+      return g.canPush ? '可尝试单条补传；失败则查看报错原文。' : '当前不可补传。';
+  }
+}
+
 const LOCAL_STATUS: Record<string, string> = {
   PENDING: '待审批',
   APPROVING: '审批中',
@@ -52,7 +68,7 @@ const LOCAL_STATUS: Record<string, string> = {
  * 系统管理 · 执行监控中心（P6）。
  *
  * <p>展示「审批通过后执行业务」的闭环状态；失败任务可手动重试或强制归档。
- * CIP 页展示 OA 待办异常，补推送仅允许本地尚未处理的待办。
+ * CIP 页展示 OA 待办异常；单条补传仅允许本地尚未处理的待办。
  */
 export function ExecMonitorPage() {
   // 单租户阶段固定 tenantId=1；网关身份透传后改为从登录态取。
@@ -123,29 +139,14 @@ export function ExecMonitorPage() {
     }
   }
 
-  async function onBackfill() {
-    setActing('backfill');
-    try {
-      const n = await backfillCip();
-      toast.success(n > 0 ? `已入队补传 ${n} 条，请看下方失败原因` : '没有可补传的缺口');
-      await load();
-    } catch (e) {
-      const msg = e instanceof Error ? e.message : '补传失败';
-      toast.error(msg);
-      setError(msg);
-    } finally {
-      setActing(null);
-    }
-  }
-
   async function onPush(sysTaskId: string) {
     setActing(sysTaskId);
     try {
       await retransmitCip(sysTaskId, tenantId);
-      toast.success('已提交补推送');
+      toast.success('已提交补传');
       await load();
     } catch (e) {
-      const msg = e instanceof Error ? e.message : '补推送失败';
+      const msg = e instanceof Error ? e.message : '补传失败';
       toast.error(msg);
       setError(msg);
     } finally {
@@ -159,69 +160,77 @@ export function ExecMonitorPage() {
     <div className="flex h-full flex-col gap-4">
       <PageHeader title="执行监控" description="审批通过后执行业务的闭环状态、OA 待办异常与人工兜底" />
 
-      <div className="flex flex-wrap items-center gap-2">
-        {STATUS_TABS.map((tab) => (
+      {/* 顶部筛选项互斥：状态五选一，或进入「OA 待办异常」视图（与状态不同时高亮）。 */}
+      <div className="flex flex-col gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          {STATUS_TABS.map((tab) => (
+            <button
+              key={tab.key || 'all'}
+              type="button"
+              onClick={() => {
+                setCipOnly(false);
+                setStatus(tab.key);
+                setPage(1);
+              }}
+              className={cn(
+                'rounded-md px-3 py-1.5 text-sm transition',
+                !cipOnly && status === tab.key
+                  ? 'bg-primary font-medium text-primary-foreground'
+                  : 'bg-muted/40 text-muted-foreground hover:bg-muted',
+              )}
+            >
+              {tab.label}
+            </button>
+          ))}
           <button
-            key={tab.key || 'all'}
             type="button"
             onClick={() => {
-              setStatus(tab.key);
+              setCipOnly(true);
+              setStatus('');
               setPage(1);
             }}
             className={cn(
               'rounded-md px-3 py-1.5 text-sm transition',
-              status === tab.key
+              cipOnly
                 ? 'bg-primary font-medium text-primary-foreground'
                 : 'bg-muted/40 text-muted-foreground hover:bg-muted',
             )}
           >
-            {tab.label}
+            OA 待办异常
           </button>
-        ))}
-        <button
-          type="button"
-          onClick={() => {
-            setCipOnly((v) => !v);
-            setPage(1);
-          }}
-          className={cn(
-            'rounded-md px-3 py-1.5 text-sm transition',
-            cipOnly ? 'bg-primary font-medium text-primary-foreground' : 'bg-muted/40 text-muted-foreground hover:bg-muted',
-          )}
-        >
-          OA 待办异常
-        </button>
-        {cipOnly ? (
-          <Button size="sm" variant="outline" disabled={acting === 'backfill'} onClick={() => void onBackfill()}>
-            补传缺口
-          </Button>
-        ) : null}
+        </div>
+        <p className="text-[12px] text-muted-foreground">
+          {cipOnly
+            ? '当前：仅看 CIP（致远待办）相关任务。异常列表或下方任务行可点「补传」单条入队；本地已同意/驳回/撤销/过期的不允许补传。'
+            : '当前：按执行状态筛选全部业务闭环任务（含非 CIP）。与「OA 待办异常」互斥，只能选一个。'}
+        </p>
       </div>
 
+      <div className="flex min-h-0 flex-1 flex-col gap-4">
       {cipOnly ? (
-        <div className="rounded-md border bg-card px-4 py-3 text-sm">
-          <p className="mb-1 font-medium">OA 处理异常 {gaps.length} 条</p>
-          <p className="mb-2 text-[12px] text-muted-foreground">
-            可补推送到 OA 待办栏目；本地已同意/驳回/撤销/过期的不允许补推。
-          </p>
+        <div className="min-h-0 flex-1 overflow-auto rounded-md border bg-card">
           {gaps.length === 0 ? (
-            <p className="text-[12px] text-muted-foreground">暂无异常</p>
+            <p className="px-4 py-6 text-[12px] text-muted-foreground">暂无异常</p>
           ) : (
-            <ul className="space-y-3">
+            <ul className="divide-y">
               {gaps.map((g) => (
-                <li key={`${g.kind}-${g.sysTaskId}`} className="space-y-1">
+                <li
+                  key={`${g.kind}-${g.sysTaskId}`}
+                  className="space-y-2 bg-table-row px-3 py-3 even:bg-table-stripe"
+                >
+                  {/* 块一：标题区 */}
                   <div className="flex items-start justify-between gap-2">
                     <div className="min-w-0">
-                      <p className="truncate text-[13px]">
-                        {GAP_KIND[g.kind] ?? g.kind} · {g.bizTitle ?? '-'}
+                      <p className="truncate text-[13px] font-medium">
+                        <span className="mr-1.5 inline-flex rounded bg-muted px-1.5 py-0.5 text-[10px] font-normal text-muted-foreground">
+                          {GAP_KIND[g.kind] ?? g.kind}
+                        </span>
+                        {g.bizTitle?.trim() || `待办 ${g.sysTaskId}`}
                       </p>
-                      <p className="mt-0.5 truncate text-[12px] text-muted-foreground">
+                      <p className="mt-1 truncate text-[12px] text-muted-foreground">
                         待办 {g.sysTaskId} · 本地{LOCAL_STATUS[g.status] ?? g.status}
                         {g.assigneeName ? ` · ${g.assigneeName}` : ''}
                       </p>
-                      {!g.canPush && g.blockReason ? (
-                        <p className="mt-0.5 text-[12px] text-muted-foreground">{g.blockReason}</p>
-                      ) : null}
                     </div>
                     {g.canPush ? (
                       <Button
@@ -230,17 +239,30 @@ export function ExecMonitorPage() {
                         disabled={acting === g.sysTaskId}
                         onClick={() => void onPush(g.sysTaskId)}
                       >
-                        补推送
+                        补传
                       </Button>
                     ) : (
-                      <span className="shrink-0 pt-1 text-[11px] text-muted-foreground">不可补推</span>
+                      <span className="shrink-0 pt-1 text-[11px] text-muted-foreground">不可补传</span>
                     )}
                   </div>
-                  {g.errorMsg ? (
-                    <p className="break-all rounded bg-destructive/10 px-2 py-1 text-[13px] text-destructive">
-                      {g.errorMsg}
-                    </p>
-                  ) : null}
+                  {/* 块二：报错 + 处理建议 */}
+                  <div className="space-y-1.5 rounded-md border border-border/60 bg-background/60 px-2.5 py-2">
+                    <div>
+                      <p className="text-[11px] font-medium text-muted-foreground">报错信息</p>
+                      <p
+                        className={cn(
+                          'mt-0.5 break-all text-[13px]',
+                          g.errorMsg ? 'text-destructive' : 'text-muted-foreground',
+                        )}
+                      >
+                        {g.errorMsg?.trim() || '暂无 CIP 返回原文（可能尚未入队或仅对账发现缺口）'}
+                      </p>
+                    </div>
+                    <div>
+                      <p className="text-[11px] font-medium text-muted-foreground">处理建议</p>
+                      <p className="mt-0.5 text-[13px] leading-relaxed text-foreground">{gapAdvice(g)}</p>
+                    </div>
+                  </div>
                 </li>
               ))}
             </ul>
@@ -262,7 +284,10 @@ export function ExecMonitorPage() {
               const needFix = item.txStatus === 'FAILED' || item.txStatus === 'MANUAL_FIX';
               const receiveClosed = item.actionType === 'CIP_PENDING_RECEIVE' && item.canPushPending === false;
               return (
-                <li key={item.id} className="flex items-start gap-4 px-4 py-3">
+                <li
+                  key={item.id}
+                  className="flex items-start gap-4 bg-table-row px-4 py-3 even:bg-table-stripe hover:bg-table-hover"
+                >
                   <div className="min-w-0 flex-1">
                     <div className="flex items-center gap-2">
                       <span className="truncate text-[13px] font-medium">{item.actionType}</span>
@@ -288,7 +313,7 @@ export function ExecMonitorPage() {
                       </p>
                     ) : null}
                     {receiveClosed ? (
-                      <p className="mt-1 text-[11px] text-muted-foreground">本地已处理，不允许补推送</p>
+                      <p className="mt-1 text-[11px] text-muted-foreground">本地已处理，不允许补传</p>
                     ) : null}
                   </div>
                   <div className="flex shrink-0 items-center gap-2">
@@ -309,7 +334,7 @@ export function ExecMonitorPage() {
                         disabled={acting === item.bizRefId}
                         onClick={() => void onPush(item.bizRefId as string)}
                       >
-                        补推送
+                        补传
                       </Button>
                     ) : null}
                   </div>
@@ -319,8 +344,9 @@ export function ExecMonitorPage() {
           </ul>
         )}
       </div>
+      </div>
 
-      <div className="flex items-center justify-between text-sm text-muted-foreground">
+      <div className="flex shrink-0 items-center justify-between text-sm text-muted-foreground">
         <span>
           共 <b className="text-foreground">{total}</b> 条 · 第 {page}/{totalPages} 页
         </span>

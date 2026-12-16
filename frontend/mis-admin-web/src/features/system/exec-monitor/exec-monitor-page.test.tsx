@@ -18,7 +18,6 @@ vi.mock('@/lib/api/exec-monitor', () => ({
   retryExecTask: vi.fn(),
   forceArchiveExecTask: vi.fn(),
   fetchCipGaps: vi.fn(),
-  backfillCip: vi.fn(),
   retransmitCip: vi.fn(),
 }));
 
@@ -41,7 +40,6 @@ describe('ExecMonitorPage', () => {
     vi.mocked(execApi.retryExecTask).mockResolvedValue(undefined);
     vi.mocked(execApi.forceArchiveExecTask).mockResolvedValue(undefined);
     vi.mocked(execApi.fetchCipGaps).mockResolvedValue([]);
-    vi.mocked(execApi.backfillCip).mockResolvedValue(0);
     vi.mocked(execApi.retransmitCip).mockResolvedValue(undefined);
   });
 
@@ -97,7 +95,7 @@ describe('ExecMonitorPage', () => {
     expect(await screen.findByText('暂无执行任务')).toBeTruthy();
   });
 
-  it('OA 异常本地未办可补推送', async () => {
+  it('OA 异常本地未办可在行内补传', async () => {
     vi.mocked(execApi.fetchExecTasks).mockResolvedValue({ page: 1, size: 20, total: 0, list: [] });
     vi.mocked(execApi.fetchCipGaps).mockResolvedValue([
       {
@@ -119,12 +117,15 @@ describe('ExecMonitorPage', () => {
     );
     fireEvent.click(await screen.findByText('OA 待办异常'));
     expect(await screen.findByText(/应推未达/)).toBeTruthy();
+    expect(screen.getByText('报错信息')).toBeTruthy();
+    expect(screen.getByText('处理建议')).toBeTruthy();
     expect(screen.getByText('CIP 返回 success=false')).toBeTruthy();
-    fireEvent.click(screen.getByText('补推送'));
+    expect(screen.queryByRole('button', { name: '补传缺口' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: '补传' }));
     await waitFor(() => expect(execApi.retransmitCip).toHaveBeenCalledWith('99', '1'));
   });
 
-  it('OA 异常本地已处理不允许补推', async () => {
+  it('OA 异常本地已处理不允许补传', async () => {
     vi.mocked(execApi.fetchExecTasks).mockResolvedValue({ page: 1, size: 20, total: 0, list: [] });
     vi.mocked(execApi.fetchCipGaps).mockResolvedValue([
       {
@@ -143,8 +144,31 @@ describe('ExecMonitorPage', () => {
       </MemoryRouter>,
     );
     fireEvent.click(await screen.findByText('OA 待办异常'));
-    expect(await screen.findByText('本地已处理，不允许补推送')).toBeTruthy();
-    expect(screen.queryByText('补推送')).toBeNull();
-    expect(screen.getByText('不可补推')).toBeTruthy();
+    expect(await screen.findByText('报错信息')).toBeTruthy();
+    expect(screen.getByText('处理建议')).toBeTruthy();
+    expect(screen.getByText('本地已处理，不允许补推送')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: '补传' })).toBeNull();
+    expect(screen.getByText('不可补传')).toBeTruthy();
+  });
+
+  it('状态筛选与 OA 待办异常互斥：点 OA 后再点全部，只高亮全部', async () => {
+    vi.mocked(execApi.fetchExecTasks).mockResolvedValue({ page: 1, size: 20, total: 0, list: [] });
+    render(
+      <MemoryRouter>
+        <ExecMonitorPage />
+      </MemoryRouter>,
+    );
+    const oa = await screen.findByRole('button', { name: 'OA 待办异常' });
+    fireEvent.click(oa);
+    await waitFor(() => expect(execApi.fetchExecTasks).toHaveBeenCalledWith('1', undefined, 1, 20, undefined, 'CIP'));
+    expect(oa.className).toContain('bg-primary');
+
+    const all = screen.getByRole('button', { name: '全部' });
+    fireEvent.click(all);
+    await waitFor(() =>
+      expect(execApi.fetchExecTasks).toHaveBeenCalledWith('1', undefined, 1, 20, undefined, undefined),
+    );
+    expect(all.className).toContain('bg-primary');
+    expect(oa.className).not.toContain('bg-primary');
   });
 });
