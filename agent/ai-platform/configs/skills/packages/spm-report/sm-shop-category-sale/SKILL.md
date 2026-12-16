@@ -154,6 +154,7 @@ router 代号（`sm-report-router` 确认槽后按下表复制 apiName）：P1 �
 | 字段 | 含义 |
 |------|------|
 | `turnoverAmt` / `netSalesAmt` / `mainSaleAmt` / `qty` | 营业额 / 去券 / 主营 / 销量 |
+| `ticketCount` / `ticketPrice` / `onlineTicketCount` | 客单数 `SUM(cpi.kds)` / 客单价 `营业额÷客单数` / 线上客单 `SUM(cpi.xs_kds)`。类目客单按 ADS 原值，跨类加总不一定等于门店客单 |
 | `turnoverShare` | 门店内营业额占比（0～1） |
 
 ### 毛利 / 损耗 / 促销

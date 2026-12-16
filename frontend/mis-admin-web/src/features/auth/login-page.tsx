@@ -22,8 +22,8 @@ function formatKickHint(kick: AuthKickEntry): string {
 export function LoginPage() {
   const navigate = useNavigate();
   const setSession = useAuthStore((s) => s.setSession);
-  const [username, setUsername] = useState('admin');
-  const [password, setPassword] = useState('Mis@123456');
+  const [username, setUsername] = useState('');
+  const [password, setPassword] = useState('');
   const [captchaCode, setCaptchaCode] = useState('');
   const [captchaId, setCaptchaId] = useState('');
   const [captchaImage, setCaptchaImage] = useState('');

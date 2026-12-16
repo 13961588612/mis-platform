@@ -95,7 +95,7 @@ required_permissions:
 
 | 章节 | 主要字段 |
 |------|----------|
-| 结构概览 | `categoryName` / `mainSaleAmt` / 店内占比（主营自算） / `frontMarginRateExTax` / `lossRateAbs` / `promoSalesRatio` |
+| 结构概览 | `categoryName` / `mainSaleAmt` / 店内占比（主营自算） / `frontMarginRateExTax` / `lossRateAbs` / `promoSalesRatio`；问客单时补 `ticketCount` / `ticketPrice` / `onlineTicketCount`（类目客单不可跨类加总对门店） |
 | 四象限 | `role`（接口划分）/ 主营销售合计（P1 `mainSaleAmt` 按角色加总）/ `shareMedian` / `marginRateMedian` / `summary.roleCounts` |
 | ABC | 按 P1 `mainSaleAmt` 降序自算累计占比；`abcClass` 仅作对照 |
 | 生命周期 | `newMainSaleAmt` / `newMainShare` / `key*` / `top*` / `clear*` |
