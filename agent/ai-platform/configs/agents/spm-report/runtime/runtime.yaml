@@ -8,6 +8,13 @@ runtime:
   allowed_tools:
     - skill
     - mcp__mcp-sm-api-suite__*
+    - read_tool_artifact_slice
+  catalog:
+    enabled: true
+    api: catalog/api-catalog.yaml
+    compress: catalog/compress-profiles.yaml
+    max_pack_chars: 8000
+    drill_max_rows: 15
   params:
     maxSteps: 50
     temperature: 0.3

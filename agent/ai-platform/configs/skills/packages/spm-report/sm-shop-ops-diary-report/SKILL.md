@@ -2,7 +2,7 @@
 name: sm-shop-ops-diary-report
 skill_id: sm-shop-ops-diary-report
 description: 门店经营日报。period=day 自查数自成文。不调用其它 ops-report。对照只上周同期。不查库存/低毛利/复购。
-version: "1.1.2"
+version: "1.1.3"
 category: supermarket
 tags:
   - 超市
@@ -47,7 +47,7 @@ S/P 是编排缩写；加载 `sm-shop-sale` / `sm-shop-category-sale` 是为了�
 
 日历：`listMonthDates`（跨月再打上月）。禁止 `listYearDates`。  
 销售 params：`storeIds` + `period=day` + `ordDates`（= 清单 `ordDate`）。**不要** `storeId` / `startOrdDate` / `endOrdDate`。对照上周同期可两期 `ordDates` 或 `compare`（多时段 `summary` 为 null）。  
-可并行 `skill(sm-shop-sale)` 与 `skill(sm-shop-category-sale)` 取字段说明；**同一轮并行**上表本期 apiName。失败/truncated 禁止同参重试。
+可并行 `skill(sm-shop-sale)` 与 `skill(sm-shop-category-sale)` 取字段说明；**同一轮并行**上表本期 apiName。销售/品类 MCP 默认返回压缩成文包；用包内数字成文。需要明细时 `read_tool_artifact_slice`。失败/truncated 禁止同参重试。
 
 | | 规则 |
 |--|------|

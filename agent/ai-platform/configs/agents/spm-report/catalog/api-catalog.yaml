@@ -1,0 +1,155 @@
+# spm-report API Catalog：执行器校验与是否压缩。
+# compress: false 的接口原文进入上下文。
+
+apis:
+  getShopSaleOverview:
+    tool: callShopSaleApi
+    compress: true
+    periods: [day, week, month]
+    permission: spm:report:read
+  getDiscountStructure:
+    tool: callShopSaleApi
+    compress: true
+    periods: [day, week, month]
+    permission: spm:report:read
+  getClearanceEfficiency:
+    tool: callShopSaleApi
+    compress: true
+    periods: [day, week, month]
+    permission: spm:report:read
+  getSupplierPromoShare:
+    tool: callShopSaleApi
+    compress: true
+    periods: [day, week, month]
+    permission: spm:report:read
+  getProductLifecycleMix:
+    tool: callShopSaleApi
+    compress: true
+    periods: [day, week, month]
+    permission: spm:report:read
+  getVentureStructure:
+    tool: callShopSaleApi
+    compress: true
+    periods: [day, week, month]
+    permission: spm:report:read
+  getShopInventoryOverview:
+    tool: callShopSaleApi
+    compress: true
+    periods: [week, month]
+    permission: spm:report:read
+  getMarginWaterfall:
+    tool: callShopSaleApi
+    compress: true
+    periods: [day, week, month]
+    permission: spm:report:read
+  getFreshOverview:
+    tool: callShopSaleApi
+    compress: true
+    periods: [day, week, month]
+    permission: spm:report:read
+  getLowMarginAlert:
+    tool: callShopSaleApi
+    compress: true
+    periods: [week, month]
+    permission: spm:report:read
+  getRepurchaseSummary:
+    tool: callShopSaleApi
+    compress: true
+    periods: [week, month]
+    permission: spm:report:read
+  listOnlineSales:
+    tool: callShopSaleApi
+    compress: true
+    permission: spm:report:read
+
+  getShopCategoryOverview:
+    tool: callShopCategorySaleApi
+    compress: true
+    periods: [day, week, month]
+    required_any: [categoryLevel, parentCategoryId, categoryIds]
+    permission: spm:report:read
+  getShopCategoryRoleMatrix:
+    tool: callShopCategorySaleApi
+    compress: true
+    periods: [day, week, month]
+    required_any: [categoryLevel, parentCategoryId, categoryIds]
+    permission: spm:report:read
+  getShopCategoryAbc:
+    tool: callShopCategorySaleApi
+    compress: true
+    periods: [day, week, month]
+    required_any: [categoryLevel, parentCategoryId, categoryIds]
+    permission: spm:report:read
+  getShopCategoryInventoryOverview:
+    tool: callShopCategorySaleApi
+    compress: true
+    periods: [week, month]
+    required_any: [categoryLevel, parentCategoryId, categoryIds]
+    permission: spm:report:read
+  getShopCategoryDiscountStructure:
+    tool: callShopCategorySaleApi
+    compress: true
+    periods: [day, week, month]
+    required_any: [categoryLevel, parentCategoryId, categoryIds]
+    permission: spm:report:read
+  getShopCategoryClearanceEfficiency:
+    tool: callShopCategorySaleApi
+    compress: true
+    periods: [day, week, month]
+    required_any: [categoryLevel, parentCategoryId, categoryIds]
+    permission: spm:report:read
+  getShopCategorySupplierPromoShare:
+    tool: callShopCategorySaleApi
+    compress: true
+    periods: [day, week, month]
+    required_any: [categoryLevel, parentCategoryId, categoryIds]
+    permission: spm:report:read
+  getShopCategoryProductLifecycleMix:
+    tool: callShopCategorySaleApi
+    compress: true
+    periods: [day, week, month]
+    required_any: [categoryLevel, parentCategoryId, categoryIds]
+    permission: spm:report:read
+  getShopCategoryVentureStructure:
+    tool: callShopCategorySaleApi
+    compress: true
+    periods: [day, week, month]
+    required_any: [categoryLevel, parentCategoryId, categoryIds]
+    permission: spm:report:read
+
+  listAuthorizedStores:
+    tool: callCommonInfoApi
+    compress: false
+  listStores:
+    tool: callCommonInfoApi
+    compress: false
+  listAreas:
+    tool: callCommonInfoApi
+    compress: false
+  listCategories:
+    tool: callCommonInfoApi
+    compress: false
+  listChildCategories:
+    tool: callCommonInfoApi
+    compress: false
+  listCategoryLevels:
+    tool: callCommonInfoApi
+    compress: false
+  listTopCategories:
+    tool: callCommonInfoApi
+    compress: false
+  getCategoryById:
+    tool: callCommonInfoApi
+    compress: false
+  listMonthDates:
+    tool: callCommonInfoApi
+    compress: false
+  listYearDates:
+    tool: callCommonInfoApi
+    compress: false
+  listYearWeeks:
+    tool: callCommonInfoApi
+    compress: false
+  listYearMonths:
+    tool: callCommonInfoApi
+    compress: false

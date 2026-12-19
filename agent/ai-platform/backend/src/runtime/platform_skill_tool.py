@@ -169,7 +169,12 @@ class PlatformSkillTool(BaseTool):
         # input_model 已是 Pydantic 模型类，直接实例化。
         # 再套 type() 会拿到 ModelMetaclass，调用时缺少 name/bases/namespace。
         inner = SkillTool()
-        return await inner.execute(
+        result = await inner.execute(
             inner.input_model(name=canonical),
             context,
         )
+        if not result.is_error:
+            from src.runtime.tool_result_pipeline import remember_loaded_skill
+
+            remember_loaded_skill(context, canonical)
+        return result

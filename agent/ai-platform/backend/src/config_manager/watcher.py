@@ -32,6 +32,7 @@ _WATCH_RELATIVE_GLOBS: tuple[str, ...] = (
     "intent-router.yaml",
     "coordination.yaml",
     "skills/enabled-skills.yaml",
+    "catalog/*.yaml",
 )
 
 

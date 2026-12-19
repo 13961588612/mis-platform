@@ -24,7 +24,7 @@ required_permissions:
 **禁止** `skill` 其它 ops-report。P7 品类库存 → category-report。
 
 - 槽位齐后：`skill(sm-shop-sale)` → `getShopInventoryOverview`，对照上一期，并行。入参 `storeIds` + `ordWeeks`/`ordMonths`（不要旧字段名）。
-- **日粒度禁止加载、禁止本接口、禁止改查 week。** 成文后禁止再 MCP。
+- **日粒度禁止加载、禁止本接口、禁止改查 week。** 销售 MCP 默认返回压缩成文包；用包内数字成文。成文后禁止再 MCP。
 
 ---
 

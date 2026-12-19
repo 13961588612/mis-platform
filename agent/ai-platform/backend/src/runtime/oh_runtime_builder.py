@@ -24,6 +24,7 @@ from src.agent.config import AgentConfig, MCPServerConfig
 from src.config import get_settings
 from src.runtime.gateway_api_client import GatewayApiClient
 from src.runtime.mcp_identity import IdentityAwareAsyncClient, build_mcp_identity
+from src.runtime.tool_catalog import load_tool_catalog_bundle
 from src.runtime.tool_registry_builder import (
     apply_role_tool_constraint,
     create_agent_source_registry,
@@ -385,6 +386,7 @@ async def build_native_query_engine(
 
     mcp_configs: dict[str, McpServerConfig] = agent_mcp_to_openharness_configs(config.mcp_servers)
     allowed_tools: Any = config.runtime.allowed_tools if config.runtime else []
+    tool_catalog = load_tool_catalog_bundle(config)
     # 调度角色（C3）：coordinator 自动补齐委派工具，worker 强制剔除；
     # 未配置 role 的旧配置解析为默认值，行为与改造前一致。
     agent_role: Any = getattr(config, "role", None)
@@ -392,6 +394,7 @@ async def build_native_query_engine(
         mcp_manager,
         allowed_skill_ids=skill_view.loadable_ids,
         prompt_skill_ids=skill_view.prompt_ids,
+        tool_catalog=tool_catalog,
     )
     allowed_patterns: Any = apply_role_tool_constraint(
         allowed_tools or ["skill", "mcp__*"], agent_role
@@ -412,6 +415,7 @@ async def build_native_query_engine(
         config.agent_id,
         allowed_skill_ids=skill_view.loadable_ids,
         prompt_skill_ids=skill_view.prompt_ids,
+        tool_catalog=tool_catalog,
     )
 
     model: Any = config.model.primary if config.model else "qwen3.7-plus"

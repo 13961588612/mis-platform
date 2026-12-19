@@ -273,8 +273,9 @@ router 代号（`sm-report-router` 确认槽后按下表复制 apiName）：P1 �
 
 - 对 RoleMatrix 返回的每个 `categoryId` 再打 Overview / RoleMatrix
 - 把几十个 id 拆成多次 `categoryIds`（每批最多 5 也不能用来扫完全店）
-- 工具返回 `Tool output truncated` / `Original size` 后：用 **内联 preview + 已拿到的 RoleMatrix** 成文；写 TOP（默认最多 10，用户要「全部」也最多表列 15）+「另有 N 个类目未展开」
 - truncated 后禁止再 MCP 补拉、禁止同参重试、禁止改成按 id 循环
+
+工具默认返回压缩成文包（TOP + 另有 N + artifactId）。用户要某类或后续名次时，调用 `read_tool_artifact_slice`，不要同参重拉全量。若仍出现 `Tool output truncated`：用已给成文包 / preview 成文；写 TOP（默认最多 10，用户要「全部」也最多表列 15）+「另有 N 个类目未展开」。
 
 本意图 MCP **上限 3 次**（日历若尚未确认可另 1 次 `listYearWeeks`）。超限必须停手成文。
 

@@ -77,6 +77,7 @@ WHITELIST_PATTERNS: tuple[str, ...] = (
     "runtime/runtime.yaml",
     "runtime/prompts/*.md",
     "skills/enabled-skills.yaml",
+    "catalog/*.yaml",
     "system/*.yaml",
     "intent-router.yaml",
     "coordination.yaml",

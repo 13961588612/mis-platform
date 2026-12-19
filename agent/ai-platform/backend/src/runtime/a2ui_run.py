@@ -2237,12 +2237,15 @@ class A2uiRunLoop:
                 mcp_manager = None
 
         try:
+            from src.runtime.tool_catalog import load_tool_catalog_bundle
+
             registry: ToolRegistry = create_platform_tool_registry(
                 mcp_manager,
                 allowed_tools=allowed_tools,
                 role=role,
                 agent_id=agent_id or "",
                 allowed_skill_ids=allowed_skill_ids,
+                tool_catalog=load_tool_catalog_bundle(config) if config is not None else None,
             )
         except Exception as exc:  # noqa: BLE001 - 装配失败不阻断主链路
             logger.error(

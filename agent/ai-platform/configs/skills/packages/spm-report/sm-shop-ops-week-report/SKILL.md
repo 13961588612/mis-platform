@@ -2,7 +2,7 @@
 name: sm-shop-ops-week-report
 skill_id: sm-shop-ops-week-report
 description: 门店经营周报。先 listYearWeeks 确认业务周存在再查数。period=week 自成文。不调用其它 ops-report。对照默认上一周。
-version: "1.1.3"
+version: "1.1.4"
 category: supermarket
 tags:
   - 超市
@@ -20,7 +20,7 @@ required_permissions:
 
 独立服务。模板 `SPM-STORE-WEEK-REPORT` 绑本 `skill_id`。  
 **禁止** `skill` 任何其它 `sm-shop-ops-*-report`。日报 → diary-report；月报 → month-report。  
-槽位齐不问。同周多接口 **同一轮并行**。失败/truncated 禁止同参重试。成文后禁止再 MCP。  
+槽位齐不问。同周多接口 **同一轮并行**。销售/品类 MCP 默认返回压缩成文包；需要明细时 `read_tool_artifact_slice`。失败/truncated 禁止同参重试。成文后禁止再 MCP。  
 对用户可见正文**禁止**过程旁白（如 `I'll load the weekly report skill first` / 「正在加载 skill」）；直接从标题成文。
 
 ## 0. 日历闸门（先于一切销售查询）

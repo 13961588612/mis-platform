@@ -25,6 +25,16 @@ class AgentRole(str, Enum):
     WORKER = "worker"
 
 
+class CatalogRuntimeConfig(BaseModel):
+    """工具 Catalog 与成文压缩剖面路径（相对 Agent 目录）。"""
+
+    enabled: bool = False
+    api: str = "catalog/api-catalog.yaml"
+    compress: str = "catalog/compress-profiles.yaml"
+    max_pack_chars: int = 8000
+    drill_max_rows: int = 15
+
+
 class RuntimeConfig(BaseModel):
     """Agent 的运行时类型与参数。"""
 
@@ -49,6 +59,7 @@ class RuntimeConfig(BaseModel):
             "空则使用平台默认 skill + mcp__*"
         ),
     )
+    catalog: CatalogRuntimeConfig = Field(default_factory=CatalogRuntimeConfig)
 
 
 class ModelConfig(BaseModel):
@@ -207,6 +218,12 @@ class AgentConfig(BaseModel):
 
         # Parse runtime section
         runtime_data: dict[str, Any] = agent_section.get("runtime", data.get("runtime", {}))
+        catalog_raw: Any = runtime_data.get("catalog") or {}
+        catalog: CatalogRuntimeConfig = (
+            CatalogRuntimeConfig(**catalog_raw)
+            if isinstance(catalog_raw, dict)
+            else CatalogRuntimeConfig()
+        )
         runtime: RuntimeConfig = RuntimeConfig(
             type=runtime_data.get("type", "openharness"),
             version=runtime_data.get("version", "1.0.0"),
@@ -214,6 +231,7 @@ class AgentConfig(BaseModel):
             prompts=runtime_data.get("prompts", {}),
             middleware=runtime_data.get("middleware", {}),
             allowed_tools=list(runtime_data.get("allowed_tools", []) or []),
+            catalog=catalog,
         )
 
         # Parse model section

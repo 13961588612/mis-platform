@@ -2,7 +2,7 @@
 name: sm-shop-ops-month-report
 skill_id: sm-shop-ops-month-report
 description: 门店经营月报。先 listYearMonths 确认业务月存在再查数。period=month 自成文。不调用其它 ops-report。对照默认上一月。
-version: "1.1.3"
+version: "1.1.4"
 category: supermarket
 tags:
   - 超市
@@ -20,7 +20,7 @@ required_permissions:
 
 独立服务。模板 `SPM-STORE-MONTH-REPORT` 绑本 `skill_id`。  
 **禁止** `skill` 任何其它 `sm-shop-ops-*-report`。日报 → diary-report；周报 → week-report。  
-槽位齐不问。同月多接口 **同一轮并行**。失败/truncated 禁止同参重试。成文后禁止再 MCP。  
+槽位齐不问。同月多接口 **同一轮并行**。销售/品类 MCP 默认返回压缩成文包；需要明细时 `read_tool_artifact_slice`。失败/truncated 禁止同参重试。成文后禁止再 MCP。  
 对用户可见正文**禁止**过程旁白（如 `I'll load the monthly report skill first` / 「正在加载 skill」）；直接从标题成文。
 
 ## 0. 日历闸门（先于一切销售查询）

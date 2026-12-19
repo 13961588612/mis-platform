@@ -24,7 +24,8 @@ from src.runtime.mcp_identity import (
     set_mcp_identity,
 )
 from src.runtime.platform_skill_tool import PlatformSkillTool
-
+from src.runtime.tool_catalog import ToolCatalogBundle
+from src.runtime.tool_result_pipeline import ReadToolArtifactSliceTool, ToolResultPipeline
 from src.skills.acl import SkillAclGuard
 from src.skills.tools.coordinator_decide import (
     DECIDE_TOOL_NAME,
@@ -348,6 +349,7 @@ def create_agent_source_registry(
     catalog: Any | None = None,
     allowed_skill_ids: list[str] | None = None,
     prompt_skill_ids: list[str] | None = None,
+    tool_catalog: ToolCatalogBundle | None = None,
 ) -> ToolRegistry:
     """构建 Agent 可用工具源：skill + MCP（跳过 schema 不兼容的工具）。
 
@@ -360,6 +362,7 @@ def create_agent_source_registry(
             入参枚举，避免模型传裸名（如 ``member``）。
         prompt_skill_ids: 写入工具 description 的子集（``prompt_expose``）；
             ``None`` 时与 ``allowed_skill_ids`` 相同。
+        tool_catalog: API Catalog 与压缩剖面；启用时注册下钻切片工具。
     """
     registry: ToolRegistry = ToolRegistry()
     registry.register(
@@ -403,6 +406,9 @@ def create_agent_source_registry(
         registry.register(IqdDescribeScopeTool())
     except Exception as exc:  # noqa: BLE001 - 问数工具注册失败不阻断其他工具装配
         logger.warning("IQD worker tools registration skipped", error=str(exc))
+
+    if tool_catalog is not None and tool_catalog.enabled:
+        registry.register(ReadToolArtifactSliceTool(tool_catalog))
 
     if mcp_manager is None:
         return registry
@@ -514,21 +520,35 @@ def create_acl_guard(lookup_registry: Any | None = None) -> SkillAclGuard:
     return SkillAclGuard(get_mis_permission_resolver(), lookup_registry, get_settings())
 
 
-def _wrap_tool(tool: BaseTool, guard: SkillAclGuard, lookup_registry: Any) -> BaseTool:
+def _wrap_tool(
+    tool: BaseTool,
+    guard: SkillAclGuard,
+    lookup_registry: Any,
+    tool_catalog: ToolCatalogBundle | None = None,
+) -> BaseTool:
     """按 T03 装配铁律包装工具：``AclToolWrapper(SafeToolWrapper(tool))``。
 
     ``AclToolWrapper`` **必须在外层** —— 先判权、后执行，被拒的调用不进入
-    任何副作用逻辑（spec §4.1 读图要点 1）。
+    任何副作用逻辑（spec §4.1 读图要点 1）。Catalog 启用时，MCP 工具在
+    Safe 内层再包 ``ToolResultPipeline``，保证先鉴权再落盘压缩。
 
     Args:
         tool: 工具源中的原始工具。
         guard: fail-closed 判定器。
         lookup_registry: E2 判别名反查注册表。
+        tool_catalog: 启用时对 MCP 工具接入压缩管道。
 
     Returns:
-        双层包装后的工具。
+        包装后的工具。
     """
-    return AclToolWrapper(SafeToolWrapper(tool), guard, lookup_registry)
+    inner: BaseTool = tool
+    if (
+        tool_catalog is not None
+        and tool_catalog.enabled
+        and str(tool.name).startswith("mcp__")
+    ):
+        inner = ToolResultPipeline(tool, tool_catalog)
+    return AclToolWrapper(SafeToolWrapper(inner), guard, lookup_registry)
 
 
 def normalize_role(role: Any) -> str | None:
@@ -656,6 +676,7 @@ def create_platform_tool_registry(
     agent_id: str | None = None,
     allowed_skill_ids: list[str] | None = None,
     prompt_skill_ids: list[str] | None = None,
+    tool_catalog: ToolCatalogBundle | None = None,
 ) -> ToolRegistry:
     """
     从 OpenHarness 默认工具集按 allowed_tools 过滤，并包装为安全执行。
@@ -672,6 +693,7 @@ def create_platform_tool_registry(
             （fail-closed，绝不回退全局目录）。
         allowed_skill_ids: 本 Agent 启用的正式 skill_id；透传给 ``PlatformSkillTool``。
         prompt_skill_ids: Available Skills / 工具说明暴露子集。
+        tool_catalog: 启用时包装 MCP 结果并注册下钻工具。
     """
     patterns: list[str] = resolve_allowed_tool_patterns(
         allowed_tools or [], mcp_manager, role
@@ -684,6 +706,7 @@ def create_platform_tool_registry(
         catalog=scoped_catalog,
         allowed_skill_ids=allowed_skill_ids,
         prompt_skill_ids=prompt_skill_ids,
+        tool_catalog=tool_catalog,
     )
     is_worker: bool = normalize_role(role) == "worker"
 
@@ -699,7 +722,7 @@ def create_platform_tool_registry(
             continue
         if not is_tool_allowed(tool.name, patterns):
             continue
-        registry.register(_wrap_tool(tool, guard, acl_lookup))
+        registry.register(_wrap_tool(tool, guard, acl_lookup, tool_catalog))
         registered.append(tool.name)
 
     if not registered:
@@ -709,7 +732,7 @@ def create_platform_tool_registry(
         )
         skill_tool: BaseTool | None = source.get("skill")
         if skill_tool is not None:
-            registry.register(_wrap_tool(skill_tool, guard, acl_lookup))
+            registry.register(_wrap_tool(skill_tool, guard, acl_lookup, tool_catalog))
             registered.append(skill_tool.name)
 
     logger.info(

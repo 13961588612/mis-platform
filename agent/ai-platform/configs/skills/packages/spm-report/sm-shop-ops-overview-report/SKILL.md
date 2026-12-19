@@ -25,7 +25,7 @@ required_permissions:
 - 槽位齐后：`skill(sm-shop-sale)` → `getShopSaleOverview`。入参 `storeIds` + `ordDates`/`ordWeeks`/`ordMonths`（不要 `storeId`/`ordWeek`/`ordMonth`/日区间）。日：本期+上周同期（不查前一天）；周/月：本期+上一期。可用 `compare: "previous"`。并行。
 - 只写晨会两表（销售 + 轻量毛利损耗 + 促销占比）。瀑布/生鲜/低毛利 → 用户应改走 margin-report，本表不展开。
 - 促销三列深拆 → promo-report。S1a/S1b 有数则轻量句。
-- 成文后禁止再 MCP。
+- 销售 MCP 默认返回压缩成文包；用包内数字成文。成文后禁止再 MCP。
 
 ---
 

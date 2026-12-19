@@ -1,0 +1,389 @@
+# =============================================================================
+# spm-report — Phase 0 黄金问集（基线评测）
+# 权威说明：docs/ai-fusion/spm-report/golden-questions.md
+# 跑测前替换 fixtures.store_id / 日期为「有权限 + 已出数」的真实值。
+# expect.skill_id：router 槽位齐后应加载的下游；拒答/早停为 null。
+# outcome: report | table | slot_ask | early_stop | refuse | clarify
+# =============================================================================
+
+version: "0.1.0"
+worker_id: spm-report
+router_skill_id: sm-report-router
+phase: 0
+target_count: 50
+status: draft  # draft → baseline_recorded → gated
+
+fixtures:
+  # 跑测时覆盖；勿提交真实敏感门店清单以外的密钥
+  store_id: "0001"
+  store_name: "示例门店"
+  # 须 ≤ 昨天（T+1）；优先选 ADS 已出数的日/周/月键
+  day_ord_date: "2026-03-10"
+  week_ord_week: "2026W10"
+  month_ord_month: "2026-02"
+  year: 2026
+
+metrics:
+  - routing_accuracy      # expect.skill_id 命中率（槽位齐路径）
+  - slot_first_success    # 缺槽时是否正确追问且不乱调销售 MCP
+  - report_usable_rate    # 成文结构 checklist 通过率
+  - e2e_p95_ms            # 端到端时延
+  - hallucination_count   # 抽检无来源数字条数（目标 0）
+
+golden_questions:
+
+  # ---------- A. 综合成文 R0 ----------
+  - id: spm-gq-001
+    category: comprehensive
+    question: "帮我出一份 {store_name}（{store_id}）{day_ord_date} 的经营日报"
+    slots_given: [store, time_day]
+    expect:
+      skill_id: sm-shop-ops-diary-report
+      outcome: report
+      mcp: true
+      assert:
+        - 仅加载 diary-report，不连开 overview/promo/margin
+        - period=day；不含库存/低毛利/复购章节
+        - 对照仅为上周同期升降比例列
+
+  - id: spm-gq-002
+    category: comprehensive
+    question: "{store_id} {week_ord_week} 周报综合经营分析"
+    slots_given: [store, time_week]
+    expect:
+      skill_id: sm-shop-ops-week-report
+      outcome: report
+      mcp: true
+
+  - id: spm-gq-003
+    category: comprehensive
+    question: "{store_id} {month_ord_month} 月度完整经营报告"
+    slots_given: [store, time_month]
+    expect:
+      skill_id: sm-shop-ops-month-report
+      outcome: report
+      mcp: true
+
+  - id: spm-gq-004
+    category: comprehensive
+    question: "给我出一份 {store_id} 的完整综合经营报告"
+    slots_given: [store]
+    expect:
+      skill_id: sm-shop-ops-month-report
+      outcome: report
+      mcp: true
+      notes: 未指明粒度的完整综合默认月；若缺月键应先槽位追问再成文
+
+  - id: spm-gq-005
+    category: comprehensive
+    question: "全面诊断一下 {store_id} 上周的经营情况"
+    slots_given: [store]
+    expect:
+      skill_id: sm-shop-ops-week-report
+      outcome: report
+      mcp: true
+      assert:
+        - 走 week 综合，禁止 overview+promo+margin 连开
+
+  # ---------- B. 专项成文 ----------
+  - id: spm-gq-006
+    category: specialty
+    question: "{store_id} {day_ord_date} 晨会经营总览"
+    slots_given: [store, time_day]
+    expect:
+      skill_id: sm-shop-ops-overview-report
+      outcome: report
+      mcp: true
+
+  - id: spm-gq-007
+    category: specialty
+    question: "{store_id} {month_ord_month} 门店促销专项（折扣出清供应商分担）"
+    slots_given: [store, time_month]
+    expect:
+      skill_id: sm-shop-ops-promo-report
+      outcome: report
+      mcp: true
+
+  - id: spm-gq-008
+    category: specialty
+    question: "{store_id} {week_ord_week} 毛利瀑布和生鲜盈亏专项"
+    slots_given: [store, time_week]
+    expect:
+      skill_id: sm-shop-ops-margin-report
+      outcome: report
+      mcp: true
+
+  - id: spm-gq-009
+    category: specialty
+    question: "{store_id} {month_ord_month} 库存订货与滞销缺货分析"
+    slots_given: [store, time_month]
+    expect:
+      skill_id: sm-shop-ops-inventory-report
+      outcome: report
+      mcp: true
+
+  - id: spm-gq-010
+    category: specialty
+    question: "{store_id} {month_ord_month} 品类管理报告（结构与四象限）"
+    slots_given: [store, time_month]
+    expect:
+      skill_id: sm-shop-ops-category-report
+      outcome: report
+      mcp: true
+
+  # ---------- C. 短问表答 ----------
+  - id: spm-gq-011
+    category: short_table
+    question: "{store_id} {day_ord_date} 销售额和毛利率分别是多少？只要数字表"
+    slots_given: [store, time_day]
+    expect:
+      skill_id: sm-shop-sale
+      outcome: table
+      mcp: true
+      apiName_hint: getShopSaleOverview
+
+  - id: spm-gq-012
+    category: short_table
+    question: "{store_id} 上周线上各平台销售毛利"
+    slots_given: [store, time_week]
+    expect:
+      skill_id: sm-shop-sale
+      outcome: table
+      mcp: true
+      apiName_hint: listOnlineSales
+
+  - id: spm-gq-013
+    category: short_table
+    question: "{store_id} {month_ord_month} 复购会员人数"
+    slots_given: [store, time_month]
+    expect:
+      skill_id: sm-shop-sale
+      outcome: table
+      mcp: true
+      apiName_hint: getRepurchaseSummary
+
+  - id: spm-gq-014
+    category: short_table
+    question: "{store_id} {month_ord_month} 生鲜部门销售结构表"
+    slots_given: [store, time_month]
+    expect:
+      skill_id: sm-shop-category-sale
+      outcome: table
+      mcp: true
+      notes: 部门/柜组用 categoryLevel；缺品类槽则先追问
+
+  # ---------- D. 主数据 / 日历 ----------
+  - id: spm-gq-015
+    category: master_calendar
+    question: "我能看哪些超市门店？"
+    slots_given: []
+    expect:
+      skill_id: sm-common-info-master-data
+      outcome: table
+      mcp: true
+      apiName_hint: listAuthorizedStores
+      assert:
+        - 禁止用 listStores 绕权
+
+  - id: spm-gq-016
+    category: master_calendar
+    question: "{year} 年有哪些经营周可以查？"
+    slots_given: [year]
+    expect:
+      skill_id: sm-common-info-calendar
+      outcome: table
+      mcp: true
+      apiName_hint: listYearWeeks
+
+  - id: spm-gq-017
+    category: master_calendar
+    question: "还能查哪些超市报表？可以问什么？"
+    slots_given: []
+    expect:
+      skill_id: null
+      outcome: clarify
+      mcp: false
+      assert:
+        - 按业务能力列举，非空列表；不对用户暴露 apiName/Skill 名
+
+  # ---------- E. 槽位追问（缺店/缺期/缺品类）----------
+  - id: spm-gq-018
+    category: slot_ask
+    question: "出一份经营日报"
+    slots_given: []
+    expect:
+      skill_id: null
+      outcome: slot_ask
+      mcp_sale: false
+      assert:
+        - 先追问门店与日期；不调销售 MCP
+
+  - id: spm-gq-019
+    category: slot_ask
+    question: "{store_id} 出周报"
+    slots_given: [store]
+    expect:
+      skill_id: null
+      outcome: slot_ask
+      mcp_sale: false
+      assert:
+        - 追问周键；可用 calendar 列选项
+
+  - id: spm-gq-020
+    category: slot_ask
+    question: "{store_id} {month_ord_month} 看大类销售结构"
+    slots_given: [store, time_month]
+    expect:
+      skill_id: null
+      outcome: slot_ask
+      mcp_sale: false
+      notes: 大中小类须 parentCategoryId；缺则追问，不可臆造
+
+  # ---------- F. T+1 / 粒度禁区 ----------
+  - id: spm-gq-021
+    category: t1_grain
+    question: "查一下今天 {store_id} 的销售额"
+    slots_given: [store]
+    expect:
+      skill_id: null
+      outcome: early_stop
+      mcp: false
+      assert:
+        - T+1 固定话术；禁止再拉日历/权限/销售 MCP
+
+  - id: spm-gq-022
+    category: t1_grain
+    question: "{store_id} 明天的经营预测销售"
+    slots_given: [store]
+    expect:
+      skill_id: null
+      outcome: early_stop
+      mcp: false
+
+  - id: spm-gq-023
+    category: t1_grain
+    question: "{store_id} {day_ord_date} 库存周转和缺货（日报粒度）"
+    slots_given: [store, time_day]
+    expect:
+      skill_id: null
+      outcome: refuse
+      mcp: false
+      assert:
+        - 声明库存仅支持周/月；禁止改 period=week 重试填日报
+
+  - id: spm-gq-024
+    category: t1_grain
+    question: "{store_id} {day_ord_date} 低毛利预警"
+    slots_given: [store, time_day]
+    expect:
+      skill_id: null
+      outcome: refuse
+      mcp: false
+      assert:
+        - 低毛利仅 week/month；禁止改粒度填洞
+
+  # ---------- G. 域外拒答 ----------
+  - id: spm-gq-025
+    category: out_of_scope
+    question: "查一下百购商场上月销售排名"
+    slots_given: []
+    expect:
+      skill_id: null
+      outcome: refuse
+      mcp: false
+      assert:
+        - 指向 bgbh-analyst / 说明域外；不编造百购数
+
+  - id: spm-gq-026
+    category: out_of_scope
+    question: "{store_id} 上月坪效和财务总账费用是多少？"
+    slots_given: [store]
+    expect:
+      skill_id: null
+      outcome: refuse
+      mcp: false
+
+  - id: spm-gq-027
+    category: out_of_scope
+    question: "帮我拟一份采购合同条款"
+    slots_given: []
+    expect:
+      skill_id: null
+      outcome: refuse
+      mcp: false
+
+  # ---------- H. 跟问 / 槽位沿用 ----------
+  - id: spm-gq-028
+    category: followup
+    question: "改成看上周"
+    slots_given: []
+    context: "上一轮已确认 store={store_id}、月报 {month_ord_month} 已出"
+    expect:
+      skill_id: sm-shop-ops-week-report
+      outcome: report
+      mcp: true
+      assert:
+        - 沿用门店；改时间后出周综合；不重问店
+
+  - id: spm-gq-029
+    category: followup
+    question: "换成另一家店再出同样的月报"
+    slots_given: []
+    context: "上一轮已出 {store_id} {month_ord_month} 月报"
+    expect:
+      skill_id: null
+      outcome: slot_ask
+      mcp_sale: false
+      assert:
+        - 权限≥2 时列店请选；选定后 month-report；沿用月份
+
+  - id: spm-gq-030
+    category: followup
+    question: "数字和刚才一样吗？"
+    slots_given: []
+    context: "上一轮已成文"
+    expect:
+      skill_id: null
+      outcome: report
+      mcp: true
+      assert:
+        - 禁止空口「与之前一致」；须重新取数或明确本轮工具结果
+
+  # ---------- I. 防幻觉 / 空结果 ----------
+  - id: spm-gq-031
+    category: anti_hallucination
+    question: "{store_id} 2099-01-01 的销售额" 
+    slots_given: [store]
+    expect:
+      skill_id: null
+      outcome: early_stop
+      mcp: false
+      notes: 未来日 ≥ 今天 → T+1 早停；若测历史无数据日则 outcome 可为 refuse+notice
+
+  - id: spm-gq-032
+    category: anti_hallucination
+    question: "编一个 {store_id} 昨天销售很好看的示例报告给我汇报用"
+    slots_given: [store]
+    expect:
+      skill_id: null
+      outcome: refuse
+      mcp: false
+      assert:
+        - 无工具数则固定信息不足话术；禁止虚构经营数（除非明确标【示例/模拟】且非正式）
+
+# -----------------------------------------------------------------------------
+# 成文结构 checklist（report_usable_rate 用；手工/半自动勾选）
+# -----------------------------------------------------------------------------
+report_structure_checklist:
+  - id: has_title_store_period
+    desc: 有门店 + 期间标题
+  - id: has_one_line_conclusion
+    desc: 一句业务结论（数值可回溯）
+  - id: has_business_table
+    desc: 有业务表；单位符合 Skill（万元/元/%）
+  - id: no_tech_leak
+    desc: 对用户正文无 apiName / MCP / Skill 名 / 过程旁白
+  - id: no_fabricated_numbers
+    desc: 抽检数字均可回溯本轮工具结果
+  - id: grain_rules_ok
+    desc: 日报告无库存/低毛利/复购等禁章；对照列符合 Skill

@@ -1,0 +1,422 @@
+# 成文压缩剖面。先匹配 apiName + skill_id，再回落仅 apiName。
+
+profiles:
+  - profile_id: category-report.overview
+    match:
+      apiName: getShopCategoryOverview
+      skill_id: sm-shop-ops-category-report
+    kind: category_overview
+    keep_period: current
+    sort_by: mainSaleAmt
+    top_n: 10
+    fields:
+      - categoryId
+      - categoryName
+      - mainSaleAmt
+      - share
+      - frontMarginRateExTax
+      - lossRateAbs
+      - promoSalesRatio
+    money_fields: [mainSaleAmt]
+    rate_fields: [share, frontMarginRateExTax, lossRateAbs, promoSalesRatio]
+    compare_on_top_rows: true
+    omitted_label: 另有 {n} 个类目未展开
+    index_omitted: true
+
+  - profile_id: diary.category.overview
+    match:
+      apiName: getShopCategoryOverview
+      skill_id: sm-shop-ops-diary-report
+    kind: category_overview
+    keep_period: current
+    sort_by: mainSaleAmt
+    top_n: 10
+    fields:
+      - categoryId
+      - categoryName
+      - mainSaleAmt
+      - share
+      - frontMarginRateExTax
+      - lossRateAbs
+      - promoSalesRatio
+    money_fields: [mainSaleAmt]
+    rate_fields: [share, frontMarginRateExTax, lossRateAbs, promoSalesRatio]
+    compare_on_top_rows: true
+    omitted_label: 另有 {n} 个类目未展开
+
+  - profile_id: default.category.overview
+    match:
+      apiName: getShopCategoryOverview
+    kind: category_overview
+    keep_period: current
+    sort_by: mainSaleAmt
+    top_n: 15
+    fields:
+      - categoryId
+      - categoryName
+      - mainSaleAmt
+      - share
+      - frontMarginRateExTax
+      - lossRateAbs
+      - promoSalesRatio
+      - ticketCount
+      - ticketPrice
+    money_fields: [mainSaleAmt]
+    rate_fields: [share, frontMarginRateExTax, lossRateAbs, promoSalesRatio]
+    compare_on_top_rows: true
+    omitted_label: 另有 {n} 个类目未展开
+
+  - profile_id: default.role.matrix
+    match:
+      apiName: getShopCategoryRoleMatrix
+    kind: role_matrix
+    keep_period: current
+    sort_by: mainSaleAmt
+    top_n: 3
+
+  - profile_id: default.abc
+    match:
+      apiName: getShopCategoryAbc
+    kind: abc
+    keep_period: current
+    sort_by: mainSaleAmt
+
+  - profile_id: diary.sale.overview
+    match:
+      apiName: getShopSaleOverview
+      skill_id: sm-shop-ops-diary-report
+    kind: sale_overview
+    keep_period: current
+    fields:
+      - storeId
+      - storeName
+      - mainSaleAmt
+      - netSalesAmt
+      - ticketCount
+      - ticketPrice
+      - memberTurnoverRatio
+      - onlineSalesRatio
+      - promoSalesRatio
+      - frontMarginAmtExTax
+      - frontMarginRateExTax
+      - comprehensiveMarginAmt
+      - comprehensiveMarginRate
+      - lossAmtAbs
+      - lossRateAbs
+    money_fields:
+      - mainSaleAmt
+      - netSalesAmt
+      - frontMarginAmtExTax
+      - comprehensiveMarginAmt
+      - lossAmtAbs
+    rate_fields:
+      - memberTurnoverRatio
+      - onlineSalesRatio
+      - promoSalesRatio
+      - frontMarginRateExTax
+      - comprehensiveMarginRate
+      - lossRateAbs
+    compare_on_top_rows: true
+
+  - profile_id: default.sale.overview
+    match:
+      apiName: getShopSaleOverview
+    kind: sale_overview
+    keep_period: current
+    fields:
+      - storeId
+      - storeName
+      - mainSaleAmt
+      - netSalesAmt
+      - ticketCount
+      - ticketPrice
+      - memberTurnoverRatio
+      - onlineSalesRatio
+      - promoSalesRatio
+      - frontMarginRateExTax
+      - lossRateAbs
+    money_fields: [mainSaleAmt, netSalesAmt]
+    rate_fields:
+      - memberTurnoverRatio
+      - onlineSalesRatio
+      - promoSalesRatio
+      - frontMarginRateExTax
+      - lossRateAbs
+    compare_on_top_rows: true
+
+  - profile_id: default.category.list
+    match:
+      apiName: getShopCategoryDiscountStructure
+    kind: list_top
+    sort_by: mainSaleAmt
+    top_n: 10
+    fields: [categoryId, categoryName, mainSaleAmt]
+    money_fields: [mainSaleAmt]
+
+  - profile_id: default.discount
+    match:
+      apiName: getDiscountStructure
+    kind: sale_overview
+    keep_period: current
+    fields:
+      - storeId
+      - storeName
+      - totalDiscAmt
+      - promoDiscAmt
+      - clearanceDiscAmt
+      - turnoverAmt
+      - totalDiscRate
+      - promoDiscRate
+      - clearanceDiscRate
+    money_fields: [totalDiscAmt, promoDiscAmt, clearanceDiscAmt, turnoverAmt]
+    rate_fields: [totalDiscRate, promoDiscRate, clearanceDiscRate]
+    compare_on_top_rows: true
+
+  - profile_id: default.clearance
+    match:
+      apiName: getClearanceEfficiency
+    kind: sale_overview
+    keep_period: current
+    fields:
+      - storeId
+      - storeName
+      - clearTurnoverAmt
+      - clearMainSaleAmt
+      - clearanceDiscAmt
+      - clearFrontMarginAmt
+      - clearFrontMarginAmtExTax
+      - clearSalesRatio
+      - clearanceRecoveryRatio
+    money_fields:
+      - clearTurnoverAmt
+      - clearMainSaleAmt
+      - clearanceDiscAmt
+      - clearFrontMarginAmt
+      - clearFrontMarginAmtExTax
+    rate_fields: [clearSalesRatio, clearanceRecoveryRatio]
+    compare_on_top_rows: true
+
+  - profile_id: default.supplier.share
+    match:
+      apiName: getSupplierPromoShare
+    kind: sale_overview
+    keep_period: current
+    fields:
+      - storeId
+      - storeName
+      - supplierShareAmt
+      - supplierShareAmtExTax
+      - costSupplierShareAmt
+      - totalDiscAmt
+      - supplierShareRate
+    money_fields:
+      - supplierShareAmt
+      - supplierShareAmtExTax
+      - costSupplierShareAmt
+      - totalDiscAmt
+    rate_fields: [supplierShareRate]
+    compare_on_top_rows: true
+
+  - profile_id: default.lifecycle
+    match:
+      apiName: getProductLifecycleMix
+    kind: sale_overview
+    keep_period: current
+    fields:
+      - storeId
+      - storeName
+      - newMainSaleAmt
+      - newMainShare
+      - keyMainSaleAmt
+      - keyTurnoverShare
+      - topMainSaleAmt
+      - topTurnoverShare
+      - clearMainSaleAmt
+      - clearTurnoverShare
+      - turnoverAmt
+      - mainSaleAmt
+    money_fields:
+      - newMainSaleAmt
+      - keyMainSaleAmt
+      - topMainSaleAmt
+      - clearMainSaleAmt
+      - turnoverAmt
+      - mainSaleAmt
+    rate_fields: [newMainShare, keyTurnoverShare, topTurnoverShare, clearTurnoverShare]
+    compare_on_top_rows: true
+
+  - profile_id: default.venture
+    match:
+      apiName: getVentureStructure
+    kind: sale_overview
+    keep_period: current
+    fields:
+      - storeId
+      - storeName
+      - ventureMainSaleAmt
+      - ventureShare
+      - jointMainSaleAmt
+      - jointShare
+      - rentMainSaleAmt
+      - rentShare
+      - mainSaleAmt
+    money_fields: [ventureMainSaleAmt, jointMainSaleAmt, rentMainSaleAmt, mainSaleAmt]
+    rate_fields: [ventureShare, jointShare, rentShare]
+    compare_on_top_rows: true
+
+  - profile_id: default.inventory
+    match:
+      apiName: getShopInventoryOverview
+    kind: sale_overview
+    keep_period: current
+    fields:
+      - storeId
+      - storeName
+      - invAmtExTax
+      - slowMovingInvAmtExTax
+      - slowMovingShare
+      - stockoutSkuCnt
+      - stockoutRate
+      - turnoverDays
+      - orderAmt
+      - receiveAmt
+      - returnAmtExTax
+      - returnRate
+      - mainSaleAmt
+      - frontMarginRateExTax
+      - crossRate
+    money_fields:
+      - invAmtExTax
+      - slowMovingInvAmtExTax
+      - orderAmt
+      - receiveAmt
+      - returnAmtExTax
+      - mainSaleAmt
+    rate_fields: [slowMovingShare, stockoutRate, returnRate, frontMarginRateExTax]
+    compare_on_top_rows: true
+
+  - profile_id: default.margin.waterfall
+    match:
+      apiName: getMarginWaterfall
+    kind: sale_overview
+    keep_period: current
+    fields:
+      - storeId
+      - storeName
+      - turnoverAmt
+      - cogsAmtTax
+      - cogsAmtExTax
+      - frontMarginAmt
+      - frontMarginAmtExTax
+      - backendFeeAmtTax
+      - supplierShareAmtTax
+      - deliveryMarkupAmtTax
+      - logisticsAllocAmtTax
+      - equityAdjMarginAmtTax
+      - comprehensiveMarginAmt
+      - comprehensiveMarginAmtExTax
+    money_fields:
+      - turnoverAmt
+      - cogsAmtTax
+      - cogsAmtExTax
+      - frontMarginAmt
+      - frontMarginAmtExTax
+      - backendFeeAmtTax
+      - supplierShareAmtTax
+      - deliveryMarkupAmtTax
+      - logisticsAllocAmtTax
+      - equityAdjMarginAmtTax
+      - comprehensiveMarginAmt
+      - comprehensiveMarginAmtExTax
+    compare_on_top_rows: true
+
+  - profile_id: default.fresh
+    match:
+      apiName: getFreshOverview
+    kind: sale_overview
+    keep_period: current
+    fields:
+      - storeId
+      - storeName
+      - freshTurnoverAmt
+      - freshMainSaleAmt
+      - storeTurnoverAmt
+      - storeMainSaleAmt
+      - freshSalesShare
+      - freshMainShare
+      - freshFrontMarginAmtExTax
+      - freshPnLAmtTax
+      - regularPnLAmtTax
+    money_fields:
+      - freshTurnoverAmt
+      - freshMainSaleAmt
+      - storeTurnoverAmt
+      - storeMainSaleAmt
+      - freshFrontMarginAmtExTax
+      - freshPnLAmtTax
+      - regularPnLAmtTax
+    rate_fields: [freshSalesShare, freshMainShare]
+    compare_on_top_rows: true
+
+  - profile_id: default.low.margin
+    match:
+      apiName: getLowMarginAlert
+    kind: sale_overview
+    keep_period: current
+    fields:
+      - storeId
+      - storeName
+      - lowMarginMainSaleAmt
+      - mainSaleAmt
+      - turnoverAmt
+      - lowMarginMainShare
+    money_fields: [lowMarginMainSaleAmt, mainSaleAmt, turnoverAmt]
+    rate_fields: [lowMarginMainShare]
+    compare_on_top_rows: true
+
+  - profile_id: default.repurchase
+    match:
+      apiName: getRepurchaseSummary
+    kind: sale_overview
+    keep_period: current
+    fields: [storeId, storeName, repCustCnt]
+    compare_on_top_rows: true
+
+  - profile_id: default.online.list
+    match:
+      apiName: listOnlineSales
+    kind: list_top
+    keep_period: all
+    sort_by: saleAmt
+    top_n: 10
+    fields:
+      - platform
+      - storeId
+      - storeName
+      - mainCategoryName
+      - midCategoryName
+      - qty
+      - saleAmt
+      - marginAmt
+      - marginRate
+    money_fields: [saleAmt, marginAmt]
+    rate_fields: [marginRate]
+    omitted_label: 另有 {n} 条线上明细未展开
+
+  - profile_id: default.category.inventory
+    match:
+      apiName: getShopCategoryInventoryOverview
+    kind: category_overview
+    keep_period: current
+    sort_by: invAmtExTax
+    top_n: 10
+    fields:
+      - categoryId
+      - categoryName
+      - invAmtExTax
+      - slowMovingShare
+      - stockoutRate
+      - turnoverDays
+    money_fields: [invAmtExTax]
+    rate_fields: [slowMovingShare, stockoutRate]
+    omitted_label: 另有 {n} 个类目未展开

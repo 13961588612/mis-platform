@@ -24,7 +24,7 @@ required_permissions:
 
 - 槽位齐后：`skill(sm-shop-category-sale)` → 按意图选用表 apiName，对照一期，并行。入参同品类销售公共字段（`storeIds` + 复数时间键 + `categoryLevel`/`parentCategoryId`/`categoryIds` 三选一）。
 - 日粒度不写 P7、禁止改查 week。成文后禁止再 MCP。
-- **客流品 / 问题品 / 四象限明细**：只打 P8（`getShopCategoryRoleMatrix`）+ 可选一次 P1（同 `categoryLevel`，默认大类）。**禁止**按类目 id 循环 MCP。`truncated` 则用 preview 成文，TOP≤15，其余写「另有 N 个未展开」。
+- **客流品 / 问题品 / 四象限明细**：只打 P8（`getShopCategoryRoleMatrix`）+ 可选一次 P1（同 `categoryLevel`，默认大类）。**禁止**按类目 id 循环 MCP。默认用压缩成文包；用户追问明细时 `read_tool_artifact_slice`。若仍 truncated 则用已给结果成文，TOP≤15，其余写「另有 N 个未展开」。
 
 ### 取数 → 章节对照（只写已有结果的节）
 
